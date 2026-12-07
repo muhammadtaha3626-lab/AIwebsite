@@ -1,0 +1,18 @@
+# Minimal Supabase CLI config for local/linked projects.
+# Live project credentials stay in .env.local — never commit secrets.
+
+project_id = "ai-website-production-platform"
+
+[api]
+enabled = true
+port = 54321
+
+[db]
+port = 54322
+major_version = 15
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/auth/callback"]
+enable_signup = false

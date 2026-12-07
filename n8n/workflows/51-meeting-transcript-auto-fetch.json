@@ -1,0 +1,81 @@
+{
+  "name": "AIWP 51 Meeting Transcript Auto Fetch",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "a5100000-0000-4000-8000-000000000001",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a5100000-0000-4000-8000-000000000002",
+      "name": "Call Auto Fetch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 0],
+      "parameters": {
+        "jsCode": "// Hits Next.js poller that reuses the same Meet/Zoom fetch → Drive ingest path.\n// Paste AIWP_CRON_SECRET and APP URL below (host blocks $env).\nconst cronSecret = 'PASTE_AIWP_CRON_SECRET';\nconst appBase = 'https://hurled-gerbil-promptly.ngrok-free.dev';\nif (!cronSecret || cronSecret.indexOf('PASTE_') === 0) {\n  throw new Error('Paste AIWP_CRON_SECRET into Call Auto Fetch Code node.');\n}\nconst url = appBase.replace(/\\/$/, '') + '/api/v1/internal/meetings/auto-fetch-transcripts';\nconst response = await this.helpers.httpRequest({\n  method: 'POST',\n  url,\n  headers: {\n    'content-type': 'application/json',\n    authorization: 'Bearer ' + cronSecret,\n    'ngrok-skip-browser-warning': 'true',\n  },\n  body: {},\n  returnFullResponse: true,\n  ignoreHttpStatusErrors: true,\n});\nconst statusCode = response.statusCode || response.status || 0;\nconst body =\n  typeof response.body === 'string'\n    ? response.body\n    : JSON.stringify(response.body ?? {});\nif (statusCode < 200 || statusCode >= 300) {\n  throw new Error('Auto-fetch poller HTTP ' + statusCode + ': ' + String(body).slice(0, 300));\n}\nreturn [{ json: { statusCode, body: typeof response.body === 'string' ? JSON.parse(body || '{}') : response.body } }];\n"
+      },
+      "notesInFlow": true,
+      "notes": "Paste AIWP_CRON_SECRET. Keep inactive until Meet/Zoom transcript bounds are live-verified."
+    },
+    {
+      "id": "a5100000-0000-4000-8000-000000000003",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, -220],
+      "parameters": {
+        "content": "## Auto transcript fetch\nEvery 15m calls Next.js poller for due Zoom/Meet meetings.\nDoes not replace manual Upload or Fetch button.\nEnable only after `09`/`10` live-verified + consent + `AIWP_CRON_SECRET` set in app + this node.",
+        "height": 200,
+        "width": 420
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Call Auto Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "aiwp": {
+      "workflowKey": "51-meeting-transcript-auto-fetch",
+      "schemaVersion": "1.0.0",
+      "targetN8nVersion": "1.72.x",
+      "dependsOn": [
+        "09-google-meet-transcript",
+        "10-zoom-transcript"
+      ],
+      "disabledUntilConfigured": true
+    }
+  },
+  "tags": [
+    {
+      "name": "aiwp-transcripts"
+    }
+  ]
+}

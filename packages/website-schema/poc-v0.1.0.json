@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiwebsite.local/schemas/website-poc-v0.1.0.json",
+  "title": "AIWP Website PoC Schema",
+  "description": "Minimal platform-independent website JSON for Elementor Free PoC. Supported types only: container, heading, text, image, button.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "site"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "0.1.0-poc"
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "pages"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "locale": { "type": "string" },
+        "pages": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/page" }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/asset" }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "unsupportedComponents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "reason"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "url"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string", "enum": ["image"] },
+        "url": { "type": "string", "minLength": 1 },
+        "alt": { "type": "string" }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "slug", "root"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "slug": { "type": "string" },
+        "root": { "$ref": "#/$defs/component" }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": ["container", "heading", "text", "image", "button"]
+        },
+        "props": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "styles": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/component" }
+        }
+      }
+    }
+  }
+}

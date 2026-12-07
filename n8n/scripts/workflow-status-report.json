@@ -1,0 +1,2117 @@
+{
+  "generatedAt": "2026-11-30T14:08:05.166Z",
+  "baseUrl": "https://n8n.bestechvision.com",
+  "sourceDir": "D:\\Projects\\AIwebsite\\n8n\\workflows-bound",
+  "totals": {
+    "working_error_handler": 1,
+    "working": 5,
+    "broken": 33,
+    "working_blocked": 3,
+    "working_validation": 1,
+    "broken_hmac": 6
+  },
+  "results": [
+    {
+      "file": "00-error-handler.json",
+      "name": "AIWP 00 Error Handler",
+      "webhookPath": null,
+      "liveId": "Sn4bBD3xW7rB6S0L",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": null,
+      "execution": null,
+      "outcome": {
+        "status": "working_error_handler",
+        "reason": "Error Trigger workflow (no webhook)"
+      }
+    },
+    {
+      "file": "01-workflow-dispatcher.json",
+      "name": "AIWP 01 Workflow Dispatcher",
+      "webhookPath": "aiwp/dispatcher",
+      "liveId": "rnZhSZFYTLwnUkNU",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 314,
+        "bodyPreview": "{\"accepted\":true,\"event_id\":\"audit-1796047571521-3ccbce\",\"correlation_id\":\"audit-1796047571521-3ccbce\",\"executionId\":\"557\"}"
+      },
+      "execution": {
+        "executionId": "557",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Sign Callback Next.js",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Envelope",
+          "Respond Accepted",
+          "Build Callback Payload",
+          "Sign Callback Next.js"
+        ]
+      },
+      "outcome": {
+        "status": "working",
+        "reason": "Webhook responded successfully"
+      }
+    },
+    {
+      "file": "02-health-check.json",
+      "name": "AIWP 02 Health Check",
+      "webhookPath": "aiwp/health-check",
+      "liveId": "dRWNv1e4YdITFG12",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": null,
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 297,
+        "bodyPreview": "{\"status\":\"ok\",\"service\":\"aiwp-n8n-health\",\"received_event_id\":\"audit-1796047574638-2e82aa\",\"correlation_id\":\"audit-1796047574638-2e82aa\",\"schema_version\":\"1.0.0\",\"timestamp\":\"2026-11-30T14:06:14.730Z\"}"
+      },
+      "execution": {
+        "executionId": "558",
+        "status": "success",
+        "finished": true,
+        "nodeErrors": [],
+        "topError": null,
+        "nodesRun": [
+          "Webhook",
+          "Build Health Response",
+          "Respond to Webhook"
+        ]
+      },
+      "outcome": {
+        "status": "working",
+        "reason": "Webhook responded successfully"
+      }
+    },
+    {
+      "file": "03-client-registration.json",
+      "name": "AIWP 03 Client Registration",
+      "webhookPath": "aiwp/client-registration",
+      "liveId": "BydG5iSKLN0kVygl",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 325,
+        "bodyPreview": "{\"accepted\":true,\"event_id\":\"audit-1796047576256-364586\",\"correlation_id\":\"audit-1796047576256-364586\",\"client_id\":\"00000000-0000-4000-8000-000000000001\",\"executionId\":\"559\"}"
+      },
+      "execution": {
+        "executionId": "559",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Sign Callback Next.js",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Registration Envelope",
+          "Respond Accepted",
+          "Build Provisioning Result",
+          "Sign Callback Next.js"
+        ]
+      },
+      "outcome": {
+        "status": "working",
+        "reason": "Webhook responded successfully"
+      }
+    },
+    {
+      "file": "04-google-drive-provisioning.json",
+      "name": "AIWP 04 Google Drive Provisioning",
+      "webhookPath": "aiwp/google-drive-provisioning",
+      "liveId": "UFjOVdgJXV7pXlaD",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 294,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "560",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Provision Envelope",
+            "message": "required_folder_keys missing [line 12]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "required_folder_keys missing [line 12]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Provision Envelope"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "required_folder_keys missing [line 12]"
+      }
+    },
+    {
+      "file": "05-google-drive-file-upload.json",
+      "name": "AIWP 05 Google Drive File Upload",
+      "webhookPath": "aiwp/google-drive-file-upload",
+      "liveId": "6gIoUMl5cGwic4dE",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 308,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "561",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Parse Upload Meta",
+            "message": "Missing x-aiwp-meta header [line 4]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "Missing x-aiwp-meta header [line 4]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Parse Upload Meta"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "Missing x-aiwp-meta header [line 4]"
+      }
+    },
+    {
+      "file": "06-google-drive-file-management.json",
+      "name": "AIWP 06 Google Drive File Management",
+      "webhookPath": "aiwp/google-drive-file-management",
+      "liveId": "0S2y2bFP5QHbpa8V",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 310,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "562",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Manage Request",
+            "message": "operation required [line 6]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "operation required [line 6]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Manage Request"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "operation required [line 6]"
+      }
+    },
+    {
+      "file": "07-google-drive-reconciliation.json",
+      "name": "AIWP 07 Google Drive Reconciliation",
+      "webhookPath": "aiwp/google-drive-reconciliation",
+      "liveId": "j9TcYJZweo3y8y89",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 306,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "563",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Reconcile Envelope",
+            "message": "app_properties_query.aiwp_client_id required [line 11]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "app_properties_query.aiwp_client_id required [line 11]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Reconcile Envelope"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "app_properties_query.aiwp_client_id required [line 11]"
+      }
+    },
+    {
+      "file": "08-manual-transcript-intake.json",
+      "name": "AIWP 08 Manual Transcript Intake",
+      "webhookPath": "aiwp/manual-transcript-intake",
+      "liveId": "CMOcsrgDidtaopmz",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 304,
+        "bodyPreview": "{\"accepted\":true,\"transcript_id\":\"audit-1796047585623-ca09e9\",\"executionId\":\"564\"}"
+      },
+      "execution": {
+        "executionId": "564",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Sign Callback Next.js",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Intake",
+          "Respond Accepted",
+          "Build Callback",
+          "Sign Callback Next.js"
+        ]
+      },
+      "outcome": {
+        "status": "working",
+        "reason": "Webhook responded successfully"
+      }
+    },
+    {
+      "file": "09-google-meet-transcript.json",
+      "name": "AIWP 09 Google Meet Transcript",
+      "webhookPath": "aiwp/google-meet-transcript",
+      "liveId": "hFPc9LnOJFYZ2hqh",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 306,
+        "bodyPreview": "{\"accepted\":true,\"blocked\":true,\"provider\":\"google_meet\",\"reason\":\"Google Meet automatic transcripts not_configured — verify Workspace permissions, Meet transcription settings, and participant consent before enabling.\",\"executionId\":\"565\"}"
+      },
+      "execution": {
+        "executionId": "565",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Sign Callback Next.js",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Guard Not Configured",
+          "Respond Accepted",
+          "Build Callback",
+          "Sign Callback Next.js"
+        ]
+      },
+      "outcome": {
+        "status": "working_blocked",
+        "reason": "Accepts and returns intentional not_configured / blocked"
+      }
+    },
+    {
+      "file": "10-zoom-transcript.json",
+      "name": "AIWP 10 Zoom Transcript",
+      "webhookPath": "aiwp/zoom-transcript",
+      "liveId": "VTF1zUpzystLkRsV",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 296,
+        "bodyPreview": "{\"accepted\":true,\"blocked\":true,\"provider\":\"zoom\",\"reason\":\"Zoom automatic transcripts not_configured — verify Zoom account plan, cloud recording/transcript permissions, and participant consent before enabling.\",\"executionId\":\"566\"}"
+      },
+      "execution": {
+        "executionId": "566",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Sign Callback Next.js",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Guard Not Configured",
+          "Respond Accepted",
+          "Build Callback",
+          "Sign Callback Next.js"
+        ]
+      },
+      "outcome": {
+        "status": "working_blocked",
+        "reason": "Accepts and returns intentional not_configured / blocked"
+      }
+    },
+    {
+      "file": "11-teams-transcript.json",
+      "name": "AIWP 11 Teams Transcript",
+      "webhookPath": "aiwp/teams-transcript",
+      "liveId": "qBpFUS4WxEb6gXFp",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 305,
+        "bodyPreview": "{\"accepted\":true,\"blocked\":true,\"provider\":\"teams\",\"reason\":\"Microsoft Teams automatic transcripts not_configured — verify Graph permissions, Teams transcription policy, and participant consent before enabling.\",\"executionId\":\"567\"}"
+      },
+      "execution": {
+        "executionId": "567",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Sign Callback Next.js",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Guard Not Configured",
+          "Respond Accepted",
+          "Build Callback",
+          "Sign Callback Next.js"
+        ]
+      },
+      "outcome": {
+        "status": "working_blocked",
+        "reason": "Accepts and returns intentional not_configured / blocked"
+      }
+    },
+    {
+      "file": "12-transcript-normalisation.json",
+      "name": "AIWP 12 Transcript Normalisation",
+      "webhookPath": "aiwp/transcript-normalisation",
+      "liveId": "QhCIlxHAR5ZIBpu3",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 294,
+        "bodyPreview": "{\"accepted\":true,\"transcript_id\":\"audit-1796047599999-4a6f31\",\"executionId\":\"568\"}"
+      },
+      "execution": {
+        "executionId": "568",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Sign Callback Next.js",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 149]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Normalise",
+          "Respond Accepted",
+          "Build Callback",
+          "Sign Callback Next.js"
+        ]
+      },
+      "outcome": {
+        "status": "working",
+        "reason": "Webhook responded successfully"
+      }
+    },
+    {
+      "file": "13-ai-requirement-analysis.json",
+      "name": "AIWP 13 AI Requirement Analysis",
+      "webhookPath": "aiwp/ai-requirement-analysis",
+      "liveId": "jgJAg8SYAO2dpmhQ",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 299,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "569",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Analysis",
+            "message": "project_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "project_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Analysis"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "project_id required [line 5]"
+      }
+    },
+    {
+      "file": "14-requirement-change-detection.json",
+      "name": "AIWP 14 Requirement Change Detection",
+      "webhookPath": "aiwp/requirement-change-detection",
+      "liveId": "bErpEBHY28zmZwqq",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 313,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "570",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Change Detection",
+            "message": "requirement_version_id required [line 4]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "requirement_version_id required [line 4]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Change Detection"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "requirement_version_id required [line 4]"
+      }
+    },
+    {
+      "file": "15-requirement-approval.json",
+      "name": "AIWP 15 Requirement Approval",
+      "webhookPath": "aiwp/requirement-approval",
+      "liveId": "1jkLb3r3emUs3z0z",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 307,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "571",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Approval",
+            "message": "requirement_version_id required [line 4]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "requirement_version_id required [line 4]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Approval"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "requirement_version_id required [line 4]"
+      }
+    },
+    {
+      "file": "16-ai-provider-router.json",
+      "name": "AIWP 16 AI Provider Router",
+      "webhookPath": "aiwp/ai-provider-router",
+      "liveId": "smxQ6YcUARUY5gZi",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": null,
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 329,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "572",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Route Provider",
+            "message": "Unsupported provider [line 4]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "Unsupported provider [line 4]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Route Provider"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "Unsupported provider [line 4]"
+      }
+    },
+    {
+      "file": "17-openai-generation.json",
+      "name": "AIWP 17 OpenAI Generation",
+      "webhookPath": "aiwp/openai-generation",
+      "liveId": "6aNvaIDm1wcymFif",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": null,
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 315,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "573",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate OpenAI Request",
+            "message": "model required — configurable, do not assume latest [line 6]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "model required — configurable, do not assume latest [line 6]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate OpenAI Request"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "model required — configurable, do not assume latest [line 6]"
+      }
+    },
+    {
+      "file": "18-gemini-generation.json",
+      "name": "AIWP 18 Gemini Generation",
+      "webhookPath": "aiwp/gemini-generation",
+      "liveId": "uzO6z2rFvnI51WKW",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": null,
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 313,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "574",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Gemini Request",
+            "message": "model required — configurable [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "model required — configurable [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Gemini Request"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "model required — configurable [line 5]"
+      }
+    },
+    {
+      "file": "19-claude-generation.json",
+      "name": "AIWP 19 Claude Generation",
+      "webhookPath": "aiwp/claude-generation",
+      "liveId": "wQANq2qQ46HBJCwb",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": null,
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 297,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "575",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Claude Request",
+            "message": "provider must be anthropic [line 3]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "provider must be anthropic [line 3]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Claude Request"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "provider must be anthropic [line 3]"
+      }
+    },
+    {
+      "file": "20-website-json-validation.json",
+      "name": "AIWP 20 Website JSON Validation",
+      "webhookPath": "aiwp/website-json-validation",
+      "liveId": "zsoXrU99yqUjyPeb",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": null,
+      "probe": {
+        "class": "responded",
+        "httpStatus": 200,
+        "ms": 301,
+        "bodyPreview": "{\"ok\":false,\"attempt\":1,\"maxAttempts\":2,\"errors\":[{\"code\":\"SCHEMA_VERSION\",\"message\":\"schemaVersion must be 1.0.0\"},{\"code\":\"WEBSITE_ID\",\"message\":\"websiteId required\"},{\"code\":\"PROJECT_ID\",\"message\":\"projectId required\"}],\"should_retry\":true,\"executionId\":\"576\"}"
+      },
+      "execution": {
+        "executionId": "576",
+        "status": "success",
+        "finished": true,
+        "nodeErrors": [],
+        "topError": null,
+        "nodesRun": [
+          "Webhook",
+          "Validate Website JSON",
+          "Respond Validation"
+        ]
+      },
+      "outcome": {
+        "status": "working_validation",
+        "reason": "Responds with structured validation errors"
+      }
+    },
+    {
+      "file": "21-website-generation-orchestrator.json",
+      "name": "AIWP 21 Website Generation Orchestrator",
+      "webhookPath": "aiwp/website-generation-orchestrator",
+      "liveId": "5scHZGY6OpPZ8bz2",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 309,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "577",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Orchestrator",
+            "message": "client_id and project_id required [line 4]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "client_id and project_id required [line 4]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Orchestrator"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "client_id and project_id required [line 4]"
+      }
+    },
+    {
+      "file": "22-wordpress-website-generation.json",
+      "name": "AIWP 22 WordPress Website Generation",
+      "webhookPath": "aiwp/wordpress-website-generation",
+      "liveId": "SEKzdjHw8Lix4Fer",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 382,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "578",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Apply",
+            "message": "apply context required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "apply context required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Apply"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "apply context required [line 5]"
+      }
+    },
+    {
+      "file": "23-wordpress-page-update.json",
+      "name": "AIWP 23 WordPress Page Update",
+      "webhookPath": "aiwp/wordpress-page-update",
+      "liveId": "TRGBRLRu4ftg98Qf",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 381,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "579",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Update",
+            "message": "context required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "context required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Update"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "context required [line 5]"
+      }
+    },
+    {
+      "file": "24-wordpress-asset-sync.json",
+      "name": "AIWP 24 WordPress Asset Sync",
+      "webhookPath": "aiwp/wordpress-asset-sync",
+      "liveId": "4e1x1UkNBI2SZixX",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 330,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "580",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Asset Sync",
+            "message": "apply_job_id and website_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "apply_job_id and website_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Asset Sync"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "apply_job_id and website_id required [line 5]"
+      }
+    },
+    {
+      "file": "25-wordpress-preview-generation.json",
+      "name": "AIWP 25 WordPress Preview Generation",
+      "webhookPath": "aiwp/wordpress-preview-generation",
+      "liveId": "3wt9S9Nj9xqpVRKq",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 305,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "581",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Preview",
+            "message": "apply_job_id and website_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "apply_job_id and website_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Preview"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "apply_job_id and website_id required [line 5]"
+      }
+    },
+    {
+      "file": "26-website-snapshot.json",
+      "name": "AIWP 26 Website Snapshot",
+      "webhookPath": "aiwp/website-snapshot",
+      "liveId": "6LKrZU78fxiWBJin",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 322,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "582",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Snapshot",
+            "message": "version_id, website_id, integrity_checksum required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "version_id, website_id, integrity_checksum required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Snapshot"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "version_id, website_id, integrity_checksum required [line 5]"
+      }
+    },
+    {
+      "file": "27-version-restoration.json",
+      "name": "AIWP 27 Version Restoration",
+      "webhookPath": "aiwp/version-restoration",
+      "liveId": "zfbu5Ox973M6T3Bd",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 298,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "583",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Restore",
+            "message": "restore ids required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "restore ids required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Restore"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "restore ids required [line 5]"
+      }
+    },
+    {
+      "file": "28-version-integrity-check.json",
+      "name": "AIWP 28 Version Integrity Check",
+      "webhookPath": "aiwp/version-integrity-check",
+      "liveId": "elKm9lXbl1BaE7rF",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": null,
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 311,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "584",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate Integrity",
+            "message": "checksum fields required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "checksum fields required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate Integrity"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "checksum fields required [line 5]"
+      }
+    },
+    {
+      "file": "29-elementor-change-capture.json",
+      "name": "AIWP 29 Elementor Change Capture",
+      "webhookPath": "aiwp/elementor-change-capture",
+      "liveId": "SLdRqSjtEwwMeFIw",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 342,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "585",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "website_id and sync_event_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "website_id and sync_event_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "website_id and sync_event_id required [line 5]"
+      }
+    },
+    {
+      "file": "30-ai-website-revision.json",
+      "name": "AIWP 30 AI Website Revision",
+      "webhookPath": "aiwp/ai-website-revision",
+      "liveId": "YWQzTbHHE99xVNgw",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 315,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "586",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "website_id and result_version_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "website_id and result_version_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "website_id and result_version_id required [line 5]"
+      }
+    },
+    {
+      "file": "31-website-conflict-detection.json",
+      "name": "AIWP 31 Website Conflict Detection",
+      "webhookPath": "aiwp/website-conflict-detection",
+      "liveId": "hCkaI9KfIPDlAo9k",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 313,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "587",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "website_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "website_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "website_id required [line 5]"
+      }
+    },
+    {
+      "file": "32-website-sync-orchestrator.json",
+      "name": "AIWP 32 Website Sync Orchestrator",
+      "webhookPath": "aiwp/website-sync-orchestrator",
+      "liveId": "HGkRjGjmjfFiJNg8",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 306,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "588",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "website_id and direction required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "website_id and direction required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "website_id and direction required [line 5]"
+      }
+    },
+    {
+      "file": "33-client-asset-submission.json",
+      "name": "AIWP 33 Client Asset Submission",
+      "webhookPath": "aiwp/client-asset-submission",
+      "liveId": "ZwwdWPSur6mqChIM",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 311,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "589",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "client_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "client_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "client_id required [line 5]"
+      }
+    },
+    {
+      "file": "34-client-feedback.json",
+      "name": "AIWP 34 Client Feedback",
+      "webhookPath": "aiwp/client-feedback",
+      "liveId": "Z9xIBgX1VfBldVNW",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 807,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "590",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "client_id, feedback_id, website_version_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "client_id, feedback_id, website_version_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "client_id, feedback_id, website_version_id required [line 5]"
+      }
+    },
+    {
+      "file": "35-client-revision-request.json",
+      "name": "AIWP 35 Client Revision Request",
+      "webhookPath": "aiwp/client-revision-request",
+      "liveId": "GNsuG2gopxpuAAuF",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 310,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "591",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "client_id, revision_request_id, website_version_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "client_id, revision_request_id, website_version_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "client_id, revision_request_id, website_version_id required [line 5]"
+      }
+    },
+    {
+      "file": "36-client-approval.json",
+      "name": "AIWP 36 Client Approval",
+      "webhookPath": "aiwp/client-approval",
+      "liveId": "FjLCJJVTSJtBafic",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 327,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "592",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "approval_id, website_version_id, content_hash, decision required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "approval_id, website_version_id, content_hash, decision required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "approval_id, website_version_id, content_hash, decision required [line 5]"
+      }
+    },
+    {
+      "file": "37-client-notification.json",
+      "name": "AIWP 37 Client Notification",
+      "webhookPath": "aiwp/client-notification",
+      "liveId": "Js1xudwV1v2CgbcC",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 319,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "593",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "client_id, title, body required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "client_id, title, body required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "client_id, title, body required [line 5]"
+      }
+    },
+    {
+      "file": "38-website-qa.json",
+      "name": "AIWP 38 Website QA",
+      "webhookPath": "aiwp/website-qa",
+      "liveId": "40790oitylOs2cql",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 317,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "594",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "qa_job_id, qa_report_id, target_url, website_version_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "qa_job_id, qa_report_id, target_url, website_version_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "qa_job_id, qa_report_id, target_url, website_version_id required [line 5]"
+      }
+    },
+    {
+      "file": "39-website-review.json",
+      "name": "AIWP 39 Website Review",
+      "webhookPath": "aiwp/website-review",
+      "liveId": "gN7bCexhqfunXvMd",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 325,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "595",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "website_version_id and lifecycle_status required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "website_version_id and lifecycle_status required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "website_version_id and lifecycle_status required [line 5]"
+      }
+    },
+    {
+      "file": "40-publishing-authorisation.json",
+      "name": "AIWP 40 Publishing Authorisation",
+      "webhookPath": "aiwp/publishing-authorisation",
+      "liveId": "FyTnFXw4Ke4bGZsk",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 296,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "596",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "Unexpected event_type [line 3]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "Unexpected event_type [line 3]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "Unexpected event_type [line 3]"
+      }
+    },
+    {
+      "file": "41-website-publishing.json",
+      "name": "AIWP 41 Website Publishing",
+      "webhookPath": "aiwp/website-publishing",
+      "liveId": "LH1KGTuQqkY8mW5B",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 301,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "597",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "publish_job_id, website_version_id, content_hash, backup_id required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "publish_job_id, website_version_id, content_hash, backup_id required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "publish_job_id, website_version_id, content_hash, backup_id required [line 5]"
+      }
+    },
+    {
+      "file": "42-post-publishing-verification.json",
+      "name": "AIWP 42 Post Publishing Verification",
+      "webhookPath": "aiwp/post-publishing-verification",
+      "liveId": "VChNPGeVCQhX7x6i",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 809,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "598",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Validate",
+            "message": "publish_job_id and live_url required [line 5]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "publish_job_id and live_url required [line 5]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Validate"
+        ]
+      },
+      "outcome": {
+        "status": "broken",
+        "reason": "publish_job_id and live_url required [line 5]"
+      }
+    },
+    {
+      "file": "43-scheduled-website-backup.json",
+      "name": "AIWP 43 Scheduled Website Backup",
+      "webhookPath": "aiwp/scheduled-website-backup",
+      "liveId": "aNvxBLLCF16uvLgx",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 394,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "599",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Verify Inbound HMAC",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Verify Inbound HMAC"
+        ]
+      },
+      "outcome": {
+        "status": "broken_hmac",
+        "reason": "Sign Callback missing pasted HMAC secret"
+      }
+    },
+    {
+      "file": "44-database-backup.json",
+      "name": "AIWP 44 Database Backup",
+      "webhookPath": "aiwp/database-backup",
+      "liveId": "9NJHrhnEeEjmHXMJ",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 330,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "600",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Verify Inbound HMAC",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Verify Inbound HMAC"
+        ]
+      },
+      "outcome": {
+        "status": "broken_hmac",
+        "reason": "Sign Callback missing pasted HMAC secret"
+      }
+    },
+    {
+      "file": "45-backup-integrity-verification.json",
+      "name": "AIWP 45 Backup Integrity Verification",
+      "webhookPath": "aiwp/backup-integrity-verification",
+      "liveId": "ecyYS1gkCRKQhGec",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 325,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "601",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Verify Inbound HMAC",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Verify Inbound HMAC"
+        ]
+      },
+      "outcome": {
+        "status": "broken_hmac",
+        "reason": "Sign Callback missing pasted HMAC secret"
+      }
+    },
+    {
+      "file": "46-backup-recovery.json",
+      "name": "AIWP 46 Backup Recovery",
+      "webhookPath": "aiwp/backup-recovery",
+      "liveId": "EFEQmx0xVhN0rXwq",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 304,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "602",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Verify Inbound HMAC",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Verify Inbound HMAC"
+        ]
+      },
+      "outcome": {
+        "status": "broken_hmac",
+        "reason": "Sign Callback missing pasted HMAC secret"
+      }
+    },
+    {
+      "file": "47-workflow-failure-notification.json",
+      "name": "AIWP 47 Workflow Failure Notification",
+      "webhookPath": "aiwp/workflow-failure-notification",
+      "liveId": "K651YyTcWv21YbLj",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 374,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "603",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Verify Inbound HMAC",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Verify Inbound HMAC"
+        ]
+      },
+      "outcome": {
+        "status": "broken_hmac",
+        "reason": "Sign Callback missing pasted HMAC secret"
+      }
+    },
+    {
+      "file": "48-integration-health-monitor.json",
+      "name": "AIWP 48 Integration Health Monitor",
+      "webhookPath": "aiwp/integration-health-monitor",
+      "liveId": "jln5295qAovNrfpB",
+      "liveActive": true,
+      "liveArchived": false,
+      "liveHmac": {
+        "node": "Sign Callback Next.js",
+        "secretLen": 0,
+        "placeholder": false,
+        "matchesLocal": false
+      },
+      "probe": {
+        "class": "empty_200",
+        "httpStatus": 200,
+        "ms": 394,
+        "bodyPreview": ""
+      },
+      "execution": {
+        "executionId": "604",
+        "status": "error",
+        "finished": false,
+        "nodeErrors": [
+          {
+            "node": "Verify Inbound HMAC",
+            "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+            "description": null
+          }
+        ],
+        "topError": {
+          "message": "HMAC secret missing. Paste N8N_WEBHOOK_HMAC_SECRET into this Code node. [line 147]",
+          "description": null
+        },
+        "nodesRun": [
+          "Webhook",
+          "Verify Inbound HMAC"
+        ]
+      },
+      "outcome": {
+        "status": "broken_hmac",
+        "reason": "Sign Callback missing pasted HMAC secret"
+      }
+    }
+  ]
+}

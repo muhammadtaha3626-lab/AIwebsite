@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "0.1.0-poc",
+  "site": {
+    "id": "site_poc_minimal",
+    "name": "Elementor PoC Site",
+    "locale": "en",
+    "pages": [
+      {
+        "id": "page_poc_home",
+        "title": "AIWP Elementor PoC",
+        "slug": "aiwp-elementor-poc",
+        "root": {
+          "id": "cmp_root",
+          "type": "container",
+          "props": {
+            "flexDirection": "column",
+            "gap": 24
+          },
+          "styles": {
+            "padding": "40px 24px",
+            "maxWidth": "960px"
+          },
+          "children": [
+            {
+              "id": "cmp_heading_main",
+              "type": "heading",
+              "props": {
+                "text": "Elementor bridge proof of concept",
+                "level": 1
+              },
+              "styles": {
+                "color": "#0B3D91"
+              }
+            },
+            {
+              "id": "cmp_text_intro",
+              "type": "text",
+              "props": {
+                "text": "This page is generated from platform-independent website JSON using native Elementor widgets — not a single HTML widget."
+              }
+            },
+            {
+              "id": "cmp_image_hero",
+              "type": "image",
+              "props": {
+                "assetId": "asset_poc_placeholder",
+                "alt": "PoC placeholder image"
+              }
+            },
+            {
+              "id": "cmp_button_cta",
+              "type": "button",
+              "props": {
+                "label": "Learn more",
+                "url": "https://example.com",
+                "openInNewTab": true
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "asset_poc_placeholder",
+      "kind": "image",
+      "url": "https://placehold.co/800x400/png",
+      "alt": "PoC placeholder image"
+    }
+  ],
+  "warnings": [],
+  "unsupportedComponents": []
+}

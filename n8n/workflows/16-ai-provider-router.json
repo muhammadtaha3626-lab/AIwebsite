@@ -1,0 +1,74 @@
+{
+  "name": "AIWP 16 AI Provider Router",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "c1600000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "c1600000-0000-4000-8000-0000000000f4",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aiwp/ai-provider-router",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1600000-0000-4000-8000-000000000002",
+      "name": "Route Provider",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0],
+      "parameters": {
+        "jsCode": "const root = $input.first().json;\nconst body = root.body || root;\nconst provider = body.payload?.provider || body.provider;\nif (!['openai','gemini','anthropic'].includes(provider)) throw new Error('Unsupported provider');\nif (String(provider).toLowerCase() === 'cursor') throw new Error('Cursor is forbidden as a runtime AI provider');\nconst paths = {\n  openai: 'aiwp/openai-generation',\n  gemini: 'aiwp/gemini-generation',\n  anthropic: 'aiwp/claude-generation'\n};\nreturn [{ json: {\n  envelope: body,\n  provider,\n  model: body.payload?.model || body.model,\n  target_webhook_path: paths[provider],\n  no_silent_failover: true,\n  note: 'Router only — never switch providers on failure.'\n}}];"
+      }
+    },
+    {
+      "id": "c1600000-0000-4000-8000-000000000003",
+      "name": "Respond Route",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { accepted: true, provider: $json.provider, model: $json.model, target_webhook_path: $json.target_webhook_path, no_silent_failover: true, executionId: $execution.id } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1600000-0000-4000-8000-000000000004",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, -220],
+      "parameters": {
+        "content": "## AI Provider Router\nRoutes to OpenAI / Gemini / Claude workflows only.\nNo Cursor. No silent failover.\nCredentials stay in n8n.",
+        "height": 160,
+        "width": 360
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Route Provider", "type": "main", "index": 0 }]]
+    },
+    "Route Provider": {
+      "main": [[{ "node": "Respond Route", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1", "errorWorkflow": "" },
+  "meta": {
+    "aiwp": {
+      "workflowKey": "16-ai-provider-router",
+      "schemaVersion": "1.0.0",
+      "targetN8nVersion": "1.72.x",
+      "webhookPath": "aiwp/ai-provider-router",
+      "dependsOn": ["00-error-handler"]
+    }
+  },
+  "tags": [{ "name": "aiwp-generation" }]
+}

@@ -1,0 +1,15 @@
+---
+description: WordPress plugin, Elementor mapping, and website JSON sync
+globs: wordpress-plugin/**/*,docs/WEBSITE_SCHEMA.md
+alwaysApply: false
+---
+
+# WordPress / Elementor
+
+- Separate WP install per client website; staging + production
+- Elementor Free first; Pro features only when licensed — never assume premium widgets
+- Website JSON is the shared representation; map registry-supported types to native Elementor only
+- No whole-site HTML widget; document unsupported components
+- Stable IDs, content hashes, version tracking; never silently overwrite manual edits
+- Validate save-event hooks via PoC before scaling sync
+- Authenticate platform↔WP callbacks; never execute arbitrary AI-generated PHP/JS

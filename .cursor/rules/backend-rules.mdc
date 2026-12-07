@@ -1,0 +1,14 @@
+---
+description: Next.js Route Handlers, Supabase, and server validation
+globs: src/app/api/**/*.ts,src/lib/**/*.ts,src/services/**/*.ts,src/config/**/*.ts,supabase/**/*
+alwaysApply: false
+---
+
+# Backend
+
+- Route Handlers under `src/app/api`: auth, Zod, RBAC, audit; durable state in Supabase
+- Use `server-only` for privileged modules; never import service-role into client code
+- Roles: Super Admin, Agency Staff, Client; RLS + ownership checks
+- Automate via n8n only — no app-side AI or long QA jobs in request handlers
+- Shared errors via `AppError` / `jsonError`
+- See `docs/DATABASE_SCHEMA.md` and `docs/API_CONTRACTS.md`

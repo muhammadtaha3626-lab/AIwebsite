@@ -1,0 +1,25 @@
+{
+  "contractVersion": "1.0.0",
+  "provider": "openai",
+  "model": "gpt-4.1",
+  "status": "succeeded",
+  "website": null,
+  "tokenUsage": {
+    "promptTokens": 1200,
+    "completionTokens": 800,
+    "totalTokens": 2000
+  },
+  "costEstimate": {
+    "currency": "USD",
+    "amount": 0.011,
+    "basis": "Fixture estimate only",
+    "estimated": true
+  },
+  "validation": {
+    "ok": true,
+    "attempt": 1,
+    "maxAttempts": 2,
+    "errors": []
+  },
+  "error": null
+}

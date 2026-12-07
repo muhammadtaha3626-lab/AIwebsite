@@ -1,0 +1,131 @@
+{
+  "name": "AIWP 19 Claude Generation",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "c1900000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c1900000-0000-4000-8000-0000000000f4",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aiwp/claude-generation",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1900000-0000-4000-8000-000000000002",
+      "name": "Validate Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const root = $input.first().json;\nconst body = root.body || root;\nif ((body.payload?.provider || body.provider) !== 'anthropic') throw new Error('provider must be anthropic');\nconst model = body.payload?.model || body.model;\nif (!model) throw new Error('model required \u2014 configurable');\nreturn [{ json: { envelope: body, provider: 'anthropic', model } }];"
+      }
+    },
+    {
+      "id": "c1900000-0000-4000-8000-000000000003",
+      "name": "Respond Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        -120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { accepted: true, provider: 'anthropic', model: $json.model, executionId: $execution.id, live: false, note: 'Stub until Anthropic credential wired in n8n' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1900000-0000-4000-8000-000000000004",
+      "name": "Build Provider Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const { envelope, model } = $input.first().json;\nconst p = envelope.payload || {};\nconst projectId = envelope.project_id;\nconst websiteId = p.website_id || ('site_' + String(p.generation_job_id || 'tmp').slice(0, 8));\nconst ai = p.ai_context || {};\nconst reqSummary = ai.latestApprovedRequirement?.summary || {};\nconst name = (typeof reqSummary.summary === 'string' ? reqSummary.summary : null) || reqSummary.businessOverview?.name || reqSummary.businessProfile?.name || p.requirement_payload?.businessProfile?.name || 'Generated Site';\nconst website = {\n  schemaVersion: '1.0.0',\n  websiteId,\n  projectId,\n  siteSettings: { name, locale: 'en' },\n  designTokens: { colors: { primary: '#0B3D91' }, typography: { fontFamilies: {}, scales: {} }, spacing: {}, radii: {}, shadows: {} },\n  navigation: { items: [{ id: 'nav_home', label: 'Home', pageId: 'page_home', children: [] }] },\n  pages: [{ id: 'page_home', slug: '/', title: 'Home', sectionIds: ['sec_hero'], seo: { title: name, description: '' } }],\n  sections: [{ id: 'sec_hero', pageId: 'page_home', type: 'section', componentIds: ['cmp_h1', 'cmp_text'], props: {}, styles: {} }],\n  components: [\n    { id: 'cmp_h1', type: 'heading', props: { text: name, level: 1 }, styles: {}, childrenIds: [] },\n    { id: 'cmp_text', type: 'text', props: { text: p.instructions || 'Claude stub output \u2014 replace with credentialed Anthropic node. Same schema as OpenAI/Gemini.' }, styles: {}, childrenIds: [] }\n  ],\n  content: {},\n  assetReferences: [],\n  responsiveSettings: { breakpoints: {}, mobileFirst: true },\n  seo: { title: name, description: '' },\n  warnings: ['claude_stub_until_credential'],\n  unsupportedComponents: []\n};\nreturn [{ json: {\n  provider: 'anthropic',\n  model,\n  website,\n  tokenUsage: { promptTokens: null, completionTokens: null, totalTokens: null, raw: { note: 'Populate from Anthropic usage when live' } },\n  live_provider_call: false,\n  generation_job_id: p.generation_job_id,\n  envelope\n}}];"
+      }
+    },
+    {
+      "id": "c1900000-0000-4000-8000-000000000005",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -240
+      ],
+      "parameters": {
+        "content": "## Claude Generation\nStore Anthropic API key in n8n credentials only.\nModel ID configurable \u2014 do not assume latest.\nStub is NOT a successful live integration.",
+        "height": 170,
+        "width": 380
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Respond Accepted",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Provider Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": ""
+  },
+  "meta": {
+    "aiwp": {
+      "workflowKey": "19-claude-generation",
+      "schemaVersion": "1.0.0",
+      "targetN8nVersion": "1.72.x",
+      "webhookPath": "aiwp/claude-generation",
+      "dependsOn": [
+        "00-error-handler",
+        "16-ai-provider-router",
+        "20-website-json-validation"
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "aiwp-generation"
+    }
+  ]
+}

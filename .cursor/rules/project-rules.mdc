@@ -1,0 +1,30 @@
+---
+description: Always-on phase discipline and non-negotiable platform constraints
+alwaysApply: true
+---
+
+# Project rules
+
+Canonical specs: `docs/`. Stack and full requirements are there — do not restate or invent them.
+
+Before starting a phase: read `docs/PROGRESS.md`.
+Read only docs relevant to the current task.
+After each phase: update `docs/PROGRESS.md`.
+Record architecture choices in `docs/DECISIONS.md`.
+Stop when the requested phase is done.
+
+## Must
+
+1. Never implement unrequested features.
+2. Never regenerate working code unnecessarily.
+3. Never change the approved technology stack.
+4. Use Material UI exclusively for application UI (official free Dashboard template; no Tailwind/Bootstrap/paid templates).
+5. Route all runtime AI calls exclusively through n8n (self-hosted Docker); ship importable workflow JSON; never AI inside Next.js.
+6. Surfaces: `/admin` (agency) and `/portal` (client) — not a client-only product.
+7. Maintain strict client data isolation (`client_id` UUID; never trust browser/AI/unsigned webhook IDs).
+8. Never overwrite historical website snapshots (immutable versions; related rows for feedback/QA/approvals).
+9. Never publish an unapproved website version (exact version + content hash; agency final authority).
+10. Never expose secrets (no client-side privileged keys; AI creds only in n8n).
+11. Never fabricate integration success (`not_configured` until live-verified).
+12. Never claim a feature complete without appropriate tests.
+13. Never use Cursor AI/APIs/credentials at application runtime.

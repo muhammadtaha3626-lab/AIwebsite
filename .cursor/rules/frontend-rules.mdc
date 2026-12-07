@@ -1,0 +1,15 @@
+---
+description: MUI / Next.js App Router UI conventions
+globs: src/app/**/*.{ts,tsx},src/components/**/*.{ts,tsx},src/features/**/*.{ts,tsx},src/theme/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Frontend
+
+- App lives under `src/`; agency routes (`/dashboard`, `/clients`, …) and `/portal` (client)
+- MUI + Emotion only; official free Dashboard template patterns; MUI X Community only; RHF + Zod
+- Central theme with light/dark; sidebar, top nav, breadcrumbs
+- Skeletons, empty, and error states; accessible forms
+- No secrets in client bundles; no fake metrics or pretend integrations
+- Portal must not expose agency settings, credentials, or other clients’ data
+- Prefer template/layout components; avoid duplicate UI

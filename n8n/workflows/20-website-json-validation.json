@@ -1,0 +1,74 @@
+{
+  "name": "AIWP 20 Website JSON Validation",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "c2000000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "c2000000-0000-4000-8000-0000000000f4",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aiwp/website-json-validation",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000002",
+      "name": "Validate Website JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 0],
+      "parameters": {
+        "jsCode": "const root = $input.first().json;\nconst body = root.body || root;\nconst website = body.payload?.website || body.website;\nconst attempt = Number(body.payload?.attempt || body.attempt || 1);\nconst maxAttempts = Number(body.payload?.max_validation_attempts || body.max_validation_attempts || 2);\nconst supported = new Set(['container','heading','text','image','button','hero','services','testimonials','cta','navigation','header','footer','contact_form']);\nconst forbidden = new Set(['html_embed','script','custom_code','raw_html']);\nconst errors = [];\nif (!website || typeof website !== 'object') errors.push({ code: 'MISSING', message: 'website required' });\nelse {\n  if (website.schemaVersion !== '1.0.0') errors.push({ code: 'SCHEMA_VERSION', message: 'schemaVersion must be 1.0.0' });\n  if (!website.websiteId) errors.push({ code: 'WEBSITE_ID', message: 'websiteId required' });\n  if (!website.projectId) errors.push({ code: 'PROJECT_ID', message: 'projectId required' });\n  if (!Array.isArray(website.pages) || website.pages.length < 1) errors.push({ code: 'PAGES', message: 'pages required' });\n  for (const c of website.components || []) {\n    if (forbidden.has(c.type)) errors.push({ code: 'FORBIDDEN_COMPONENT', message: `Forbidden type ${c.type}` });\n    else if (!supported.has(c.type)) errors.push({ code: 'UNSUPPORTED_COMPONENT', message: `Unsupported type ${c.type}` });\n    if (c.props && (c.props.script || c.props.code || c.props.javascript || c.props.php || c.props.eval)) {\n      errors.push({ code: 'EXECUTABLE_PROP', message: `Executable prop on ${c.id}` });\n    }\n  }\n}\nconst ok = errors.length === 0;\nreturn [{ json: {\n  ok,\n  attempt,\n  maxAttempts,\n  errors,\n  website: ok ? website : null,\n  should_retry: !ok && attempt < maxAttempts,\n  note: 'Does not execute AI-generated code. Bounded retries only.'\n}}];"
+      }
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000003",
+      "name": "Respond Validation",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [560, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: $json.ok, attempt: $json.attempt, maxAttempts: $json.maxAttempts, errors: $json.errors, should_retry: $json.should_retry, executionId: $execution.id } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000004",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, -220],
+      "parameters": {
+        "content": "## Website JSON Validation\nShared schema 1.0.0 for all providers.\nReject unsupported / forbidden types.\nNo arbitrary code execution.\nBounded validation retries.",
+        "height": 170,
+        "width": 360
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Validate Website JSON", "type": "main", "index": 0 }]]
+    },
+    "Validate Website JSON": {
+      "main": [[{ "node": "Respond Validation", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1", "errorWorkflow": "" },
+  "meta": {
+    "aiwp": {
+      "workflowKey": "20-website-json-validation",
+      "schemaVersion": "1.0.0",
+      "targetN8nVersion": "1.72.x",
+      "webhookPath": "aiwp/website-json-validation",
+      "dependsOn": ["00-error-handler"]
+    }
+  },
+  "tags": [{ "name": "aiwp-generation" }]
+}

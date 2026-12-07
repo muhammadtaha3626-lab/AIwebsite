@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "1.0.0",
+  "websiteId": "site_fixture_minimal",
+  "projectId": "11111111-1111-4111-8111-111111111111",
+  "siteSettings": {
+    "name": "Fixture Minimal Site",
+    "locale": "en",
+    "tagline": "Not a live provider response"
+  },
+  "designTokens": {
+    "colors": {
+      "primary": "#0B3D91",
+      "text": "#102A43"
+    },
+    "typography": {
+      "fontFamilies": {
+        "heading": "Georgia",
+        "body": "system-ui"
+      },
+      "scales": {}
+    },
+    "spacing": {
+      "unit": 8
+    },
+    "radii": {},
+    "shadows": {}
+  },
+  "navigation": {
+    "items": [
+      {
+        "id": "nav_home",
+        "label": "Home",
+        "pageId": "page_home",
+        "children": []
+      }
+    ]
+  },
+  "pages": [
+    {
+      "id": "page_home",
+      "slug": "/",
+      "title": "Home",
+      "sectionIds": ["sec_hero"],
+      "seo": {
+        "title": "Home",
+        "description": "Fixture home"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "sec_hero",
+      "pageId": "page_home",
+      "type": "section",
+      "componentIds": ["cmp_heading", "cmp_text", "cmp_button"],
+      "props": {},
+      "styles": {}
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp_heading",
+      "type": "heading",
+      "props": {
+        "text": "Welcome",
+        "level": 1
+      },
+      "styles": {},
+      "childrenIds": []
+    },
+    {
+      "id": "cmp_text",
+      "type": "text",
+      "props": {
+        "text": "Fixture website JSON for schema tests."
+      },
+      "styles": {},
+      "childrenIds": []
+    },
+    {
+      "id": "cmp_button",
+      "type": "button",
+      "props": {
+        "label": "Contact",
+        "url": "/contact"
+      },
+      "styles": {},
+      "childrenIds": []
+    }
+  ],
+  "content": {},
+  "assetReferences": [],
+  "responsiveSettings": {
+    "breakpoints": {
+      "md": 960
+    },
+    "mobileFirst": true
+  },
+  "seo": {
+    "title": "Fixture Minimal Site",
+    "description": "Test fixture — not live"
+  },
+  "warnings": ["fixture_only"],
+  "unsupportedComponents": []
+}

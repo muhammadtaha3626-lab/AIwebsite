@@ -1,0 +1,70 @@
+{
+  "name": "AIWP 28 Version Integrity Check",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "e2800000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "e2800000-0000-4000-8000-0000000000f4",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aiwp/version-integrity-check",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "e2800000-0000-4000-8000-000000000002",
+      "name": "Validate Integrity",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 0],
+      "parameters": {
+        "jsCode": "const root = $input.first().json;\nconst body = root.body || root;\nif (body.event_type !== 'website.version_integrity') throw new Error('Unexpected event_type');\nconst p = body.payload || {};\nif (!p.result_version_id || !p.integrity_checksum || !p.content_hash) throw new Error('checksum fields required');\nif (typeof p.integrity_checksum !== 'string' || p.integrity_checksum.length < 32) throw new Error('invalid integrity_checksum');\nreturn [{ json: {\n  ok: true,\n  result_version_id: p.result_version_id,\n  source_version_id: p.source_version_id || null,\n  content_hash: p.content_hash,\n  integrity_checksum: p.integrity_checksum,\n  verified: p.verified === true,\n  envelope: body\n}}];"
+      }
+    },
+    {
+      "id": "e2800000-0000-4000-8000-000000000003",
+      "name": "Respond Integrity",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [560, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: $json.ok, result_version_id: $json.result_version_id, integrity_checksum: $json.integrity_checksum, verified: $json.verified, executionId: $execution.id } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e2800000-0000-4000-8000-000000000004",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, -180],
+      "parameters": {
+        "content": "## Version Integrity Check\nValidates content_hash + integrity_checksum before/after restore.\nDoes not mutate snapshots.",
+        "height": 140,
+        "width": 360
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validate Integrity", "type": "main", "index": 0 }]] },
+    "Validate Integrity": { "main": [[{ "node": "Respond Integrity", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "errorWorkflow": "" },
+  "meta": {
+    "aiwp": {
+      "workflowKey": "28-version-integrity-check",
+      "schemaVersion": "1.0.0",
+      "targetN8nVersion": "1.72.x",
+      "webhookPath": "aiwp/version-integrity-check",
+      "dependsOn": ["00-error-handler", "26-website-snapshot"]
+    }
+  },
+  "tags": [{ "name": "aiwp-versions" }]
+}

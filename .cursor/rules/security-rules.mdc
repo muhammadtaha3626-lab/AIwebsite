@@ -1,0 +1,14 @@
+---
+description: Security checklist for APIs, webhooks, uploads, and authz
+globs: src/app/api/**/*.ts,src/lib/**/*.ts,src/services/**/*.ts,supabase/**/*,n8n/**/*,wordpress-plugin/**/*
+alwaysApply: false
+---
+
+# Security
+
+- Zod-validate external input; treat transcripts/uploads/AI output as untrusted
+- SSRF: approved destinations, block private nets, validate redirects/DNS
+- Uploads: size/MIME limits, malware scan, quarantine before processing
+- Signed webhooks; replay protection; idempotency
+- Prompt injection must not change permissions or publishing
+- Details: `docs/SECURITY.md`

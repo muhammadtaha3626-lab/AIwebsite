@@ -1,0 +1,132 @@
+{
+  "name": "AIWP 17 OpenAI Generation",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "c1700000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c1700000-0000-4000-8000-0000000000f4",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aiwp/openai-generation",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1700000-0000-4000-8000-000000000002",
+      "name": "Validate OpenAI Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const root = $input.first().json;\nconst body = root.body || root;\nif ((body.payload?.provider || body.provider) !== 'openai') throw new Error('provider must be openai');\nif (String(body.payload?.provider || '').toLowerCase() === 'cursor') throw new Error('Cursor forbidden');\nconst model = body.payload?.model || body.model;\nif (!model) throw new Error('model required \u2014 configurable, do not assume latest');\nreturn [{ json: { envelope: body, provider: 'openai', model } }];"
+      }
+    },
+    {
+      "id": "c1700000-0000-4000-8000-000000000003",
+      "name": "Respond Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        -120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { accepted: true, provider: 'openai', model: $json.model, executionId: $execution.id, live: false, note: 'Stub until OpenAI credential wired in n8n' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1700000-0000-4000-8000-000000000004",
+      "name": "Build Provider Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const { envelope, model } = $input.first().json;\nconst p = envelope.payload || {};\nconst projectId = envelope.project_id;\nconst websiteId = p.website_id || ('site_' + String(p.generation_job_id || 'tmp').slice(0, 8));\nconst ai = p.ai_context || {};\nconst reqSummary = ai.latestApprovedRequirement?.summary || {};\nconst name = (typeof reqSummary.summary === 'string' ? reqSummary.summary : null) || reqSummary.businessOverview?.name || reqSummary.businessProfile?.name || p.requirement_payload?.businessProfile?.name || 'Generated Site';\nconst website = {\n  schemaVersion: '1.0.0',\n  websiteId,\n  projectId,\n  siteSettings: { name, locale: 'en' },\n  designTokens: { colors: { primary: '#0B3D91' }, typography: { fontFamilies: {}, scales: {} }, spacing: {}, radii: {}, shadows: {} },\n  navigation: { items: [{ id: 'nav_home', label: 'Home', pageId: 'page_home', children: [] }] },\n  pages: [{ id: 'page_home', slug: '/', title: 'Home', sectionIds: ['sec_hero'], seo: { title: name, description: '' } }],\n  sections: [{ id: 'sec_hero', pageId: 'page_home', type: 'section', componentIds: ['cmp_h1', 'cmp_text'], props: {}, styles: {} }],\n  components: [\n    { id: 'cmp_h1', type: 'heading', props: { text: name, level: 1 }, styles: {}, childrenIds: [] },\n    { id: 'cmp_text', type: 'text', props: { text: p.instructions || 'OpenAI stub output \u2014 replace with credentialed OpenAI node. Same schema as Gemini/Claude.' }, styles: {}, childrenIds: [] }\n  ],\n  content: {},\n  assetReferences: [],\n  responsiveSettings: { breakpoints: {}, mobileFirst: true },\n  seo: { title: name, description: '' },\n  warnings: ['openai_stub_until_credential'],\n  unsupportedComponents: []\n};\nreturn [{ json: {\n  provider: 'openai',\n  model,\n  website,\n  tokenUsage: { promptTokens: null, completionTokens: null, totalTokens: null, raw: { note: 'Populate from OpenAI usage when live' } },\n  live_provider_call: false,\n  generation_job_id: p.generation_job_id,\n  envelope\n}}];"
+      },
+      "notes": "Replace with OpenAI credentialed node. Credentials only in n8n. Output must match shared website schema 1.0.0."
+    },
+    {
+      "id": "c1700000-0000-4000-8000-000000000005",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -240
+      ],
+      "parameters": {
+        "content": "## OpenAI Generation\nStore OpenAI API key in n8n credentials only.\nModel ID is configurable \u2014 do not hardcode latest.\nStub is NOT a successful live integration.\nSame website JSON schema as other providers.",
+        "height": 180,
+        "width": 380
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate OpenAI Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate OpenAI Request": {
+      "main": [
+        [
+          {
+            "node": "Respond Accepted",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Provider Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": ""
+  },
+  "meta": {
+    "aiwp": {
+      "workflowKey": "17-openai-generation",
+      "schemaVersion": "1.0.0",
+      "targetN8nVersion": "1.72.x",
+      "webhookPath": "aiwp/openai-generation",
+      "dependsOn": [
+        "00-error-handler",
+        "16-ai-provider-router",
+        "20-website-json-validation"
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "aiwp-generation"
+    }
+  ]
+}

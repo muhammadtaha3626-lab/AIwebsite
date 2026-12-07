@@ -1,0 +1,14 @@
+---
+description: n8n workflow JSON, AI providers, and automation hygiene
+globs: n8n/**/*,docs/N8N_WORKFLOWS.md
+alwaysApply: false
+---
+
+# n8n
+
+- Self-hosted Docker; importable JSON in `n8n/workflows/`; credentials in n8n manager
+- Runtime AI (GPT / Gemini / Claude) only here — never inside Next.js
+- Coordinate QA runner and backups; no silent provider failover
+- Signed webhooks; ownership re-check; ambiguous transcripts → review queue
+- Retention deletion off until policy approved
+- Update `docs/N8N_WORKFLOWS.md` when workflows change

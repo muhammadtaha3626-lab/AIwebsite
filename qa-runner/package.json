@@ -1,0 +1,14 @@
+{
+  "name": "aiwp-qa-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dedicated Playwright QA execution environment. Coordinated by n8n — not Next.js request handlers.",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "run:once": "node src/cli.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.58.2"
+  }
+}

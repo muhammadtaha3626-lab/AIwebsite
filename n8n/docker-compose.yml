@@ -1,0 +1,38 @@
+# Self-hosted n8n for development / recommended production baseline.
+# Do not commit real secrets. Use a .env file beside this compose file.
+
+services:
+  n8n:
+    image: n8nio/n8n:1.72.1
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=UTC
+      - TZ=UTC
+      # Placeholder — set in local .env, never commit:
+      # - N8N_ENCRYPTION_KEY=
+      # - AIWP_CALLBACK_BASE_URL=http://host.docker.internal:3000
+      # - AIWP_HMAC_SIGNATURE_PLACEHOLDER=
+      # - AIWP_QA_RUNNER_URL=http://qa-runner:8090
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - qa-runner
+    restart: unless-stopped
+
+  qa-runner:
+    build:
+      context: ../qa-runner
+    ports:
+      - "8090:8090"
+    environment:
+      - PORT=8090
+      # - AIWP_QA_RUNNER_SECRET=
+    restart: unless-stopped
+
+volumes:
+  n8n_data:
