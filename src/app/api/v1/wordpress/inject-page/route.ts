@@ -45,7 +45,17 @@ function verifyInbound(rawBody: string, request: Request): void {
     throw new AppError("UNAUTHORIZED", "Missing signature or timestamp.");
   }
   assertFreshTimestamp(timestamp);
-  const ok = verifySignature({ secret, timestamp, rawBody, signature });
+  // n8n httpRequest sometimes re-serializes a JSON string body (spacing/key
+  // order). Accept the exact raw body first, then a canonical re-stringify.
+  const candidates = [rawBody];
+  try {
+    candidates.push(JSON.stringify(JSON.parse(rawBody)));
+  } catch {
+    /* not JSON */
+  }
+  const ok = candidates.some((body) =>
+    verifySignature({ secret, timestamp, rawBody: body, signature }),
+  );
   if (!ok) {
     throw new AppError("UNAUTHORIZED", "Invalid webhook signature.");
   }

@@ -159,7 +159,13 @@ export function DesignReviewView({ mode }: Props) {
     viewport === "mobile"
       ? selected?.mobile_preview_data_url
       : selected?.desktop_preview_data_url;
-  const htmlPreview = selected?.prototype_html?.trim() || "";
+  // Approved packages often store multi-file html (links to style.css). Prefer
+  // the original interactive prototype, then inlined WordPress custom HTML.
+  const htmlPreview =
+    selected?.prototype_html?.trim() ||
+    selected?.wordpress_custom_html?.trim() ||
+    selected?.wordpress_package?.custom_html?.trim() ||
+    "";
   const useHtmlPreview = Boolean(htmlPreview);
   const canExpand = useHtmlPreview || Boolean(previewUrl);
   const shareImageUrl = pickPreviewImageUrl({

@@ -882,6 +882,10 @@ export async function applyDesignConceptWorkflowCallback(input: {
             files: [],
           };
 
+    // Do not overwrite prototype_html with multi-file pack.html (links to
+    // style.css). iframe srcDoc cannot load those files, so the Design Review
+    // preview looked unstyled after approval. Production assets live in
+    // design_spec.phase1 only; the interactive prototype stays as-is.
     await supabase
       .from("design_concepts")
       .update({
@@ -891,12 +895,6 @@ export async function applyDesignConceptWorkflowCallback(input: {
           asString(result.summary) ||
           existing.summary ||
           "Approved design packaged for WordPress upload",
-        prototype_html:
-          asString(result.production_html) ||
-          asString(
-            typeof pack.html === "string" ? pack.html : null,
-          ) ||
-          undefined,
         design_spec: {
           ...existingSpec,
           phase1: {
