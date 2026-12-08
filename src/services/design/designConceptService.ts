@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { AppError } from "@/lib/errors";
 import {
   designProviderLabel,
-  nextDesignProvider,
   normalizeDesignProvider,
   type DesignProvider,
 } from "@/lib/design/providerRotation";
@@ -374,9 +373,6 @@ export async function decideDesignConcept(input: {
       (concept as { design_provider?: string }).design_provider,
     ) ??
     "anthropic";
-  const rotatedProvider =
-    input.decision === "rejected" ? nextDesignProvider(currentProvider) : null;
-
   const nextStatus = input.decision === "approved" ? "approved" : "rejected";
   const existingSpec =
     concept.design_spec && typeof concept.design_spec === "object"
@@ -406,8 +402,8 @@ export async function decideDesignConcept(input: {
           approval_status: input.decision,
           decided_at: new Date().toISOString(),
           previous_provider: currentProvider,
-          next_provider: rotatedProvider,
-          regenerate_requested: input.decision === "rejected",
+          next_provider: null,
+          regenerate_requested: false,
         },
       },
     })
@@ -438,17 +434,6 @@ export async function decideDesignConcept(input: {
       resume.searchParams.set("conceptId", input.conceptId);
       resume.searchParams.set("contentHash", input.expectedContentHash);
       resume.searchParams.set("previousProvider", currentProvider);
-      if (rotatedProvider) {
-        resume.searchParams.set("nextProvider", rotatedProvider);
-      }
-      resume.searchParams.set(
-        "versionNumber",
-        String(
-          typeof concept.version_number === "number"
-            ? concept.version_number + 1
-            : 2,
-        ),
-      );
       resume.searchParams.set("parentConceptId", input.conceptId);
       if (input.feedback?.trim()) {
         resume.searchParams.set("feedback", input.feedback.trim().slice(0, 1500));
@@ -476,11 +461,6 @@ export async function decideDesignConcept(input: {
             conceptId: input.conceptId,
             contentHash: input.expectedContentHash,
             previousProvider: currentProvider,
-            nextProvider: rotatedProvider,
-            versionNumber:
-              typeof concept.version_number === "number"
-                ? concept.version_number + 1
-                : 2,
             parentConceptId: input.conceptId,
           }),
         });
@@ -587,7 +567,7 @@ export async function decideDesignConcept(input: {
       content_hash: input.expectedContentHash,
       feedback: input.feedback ?? null,
       previous_provider: currentProvider,
-      next_provider: rotatedProvider,
+      next_provider: null,
       resumed_wait: resumedWait,
       regenerating,
       packaging_triggered: packagingTriggered,
