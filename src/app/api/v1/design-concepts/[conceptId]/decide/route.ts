@@ -67,11 +67,12 @@ export async function POST(request: Request, { params }: Params) {
       nextProviderLabel: result.nextProviderLabel,
       regenerating: result.regenerating,
       resumedWait: result.resumedWait,
+      packagingTriggered: result.packagingTriggered,
       notice:
         body.decision === "approved"
-          ? result.resumedWait
+          ? result.resumedWait || result.packagingTriggered
             ? "Design approved. AIWP 53 is generating WordPress-ready HTML/CSS/JS now — refresh in a moment for downloads."
-            : "Design approved in the dashboard. If downloads do not appear, the n8n Wait resume may have expired — re-run AIWP 53."
+            : "Design approved in the dashboard. WordPress packaging did not start — check n8n AIWP 53 logs or retry approval."
           : result.regenerating
             ? result.resumedWait
               ? `Design rejected. Creating one new version with ${result.nextProviderLabel} — refresh when it appears for accept/reject.`

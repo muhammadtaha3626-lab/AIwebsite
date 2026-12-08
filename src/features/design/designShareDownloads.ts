@@ -285,6 +285,330 @@ function buildSrcDoc(html: string) {
 </html>`;
 }
 
+function collectPrototypeNavTargets(html: string): Set<string> {
+  const out = new Set<string>();
+  const re =
+    /(?:href=["']#\/?([^"'#?]+)|data-nav=["']([^"']+))["']/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    const raw = String(m[1] || m[2] || "")
+      .trim()
+      .toLowerCase();
+    if (!raw) continue;
+    if (raw.startsWith("property/")) out.add(`property:${raw.slice(9)}`);
+    else out.add(raw.split("/")[0] || "");
+  }
+  return out;
+}
+
+function hasPrototypePageId(html: string, names: string[]): boolean {
+  return names.some((n) =>
+    new RegExp(`\\bid=["']${n}["']`, "i").test(html),
+  );
+}
+
+/** Inject About/Contact/property stubs when nav links point at missing pages. */
+export function ensurePrototypeNavPages(html: string): string {
+  let out = String(html || "");
+  if (!out) return out;
+
+  // Salvage prior truncations where a <script> was spliced into a broken tag.
+  if (/<img[^>]*src=["'][^"']*<script/i.test(out) || /<[^>]*<script/i.test(out)) {
+    const lower = out.toLowerCase();
+    const cut = Math.max(
+      lower.lastIndexOf("</div></div></div>"),
+      lower.lastIndexOf("</section></div>"),
+    );
+    if (cut > 5000) {
+      const closeLen =
+        cut === lower.lastIndexOf("</div></div></div>")
+          ? 18
+          : cut === lower.lastIndexOf("</section></div>")
+            ? 16
+            : 6;
+      out = out.slice(0, cut + closeLen);
+    }
+    out = out.replace(/<[^>]*$/, "");
+  }
+
+  const wants = collectPrototypeNavTargets(out);
+  const brand =
+    out
+      .match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]
+      ?.replace(/Website design concept/i, "")
+      .trim() || "Our Company";
+  const chunks: string[] = [];
+
+  if (
+    (wants.has("about") || wants.has("about-us")) &&
+    !hasPrototypePageId(out, ["about", "page-about", "about-us"])
+  ) {
+    chunks.push(`<div class="page" id="page-about" data-page="about" data-key="about">
+  <div class="banner" style="background-image:url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1920&q=80')">
+    <div class="container"><h1>About <em>Us</em></h1><p>Our story, values, and the team behind ${brand}.</p></div>
+  </div>
+  <section class="pad"><div class="container">
+    <div class="sec-head"><h2>Who We Are</h2><div class="bar"></div>
+    <p>We help clients find exceptional homes with clear guidance, honest advice, and a premium end-to-end experience.</p></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:24px">
+      <article class="card"><div class="body"><h3>Client-first service</h3><p>Every recommendation is tailored to your lifestyle, budget, and timeline.</p></div></article>
+      <article class="card"><div class="body"><h3>Local expertise</h3><p>Deep market knowledge across neighborhoods, pricing, and negotiation.</p></div></article>
+      <article class="card"><div class="body"><h3>Premium portfolio</h3><p>Curated listings chosen for design quality, location, and long-term value.</p></div></article>
+    </div>
+    <div style="text-align:center;margin-top:40px"><a href="#/contact" class="btn">Talk to our team</a></div>
+  </div></section>
+</div>`);
+  }
+
+  if (
+    (wants.has("contact") || wants.has("contact-us")) &&
+    !hasPrototypePageId(out, ["contact", "page-contact", "contact-us"])
+  ) {
+    chunks.push(`<div class="page" id="page-contact" data-page="contact" data-key="contact">
+  <div class="banner" style="background-image:url('https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=1920&q=80')">
+    <div class="container"><h1>Contact <em>Us</em></h1><p>Tell us what you are looking for — we respond within 24 hours.</p></div>
+  </div>
+  <section class="pad"><div class="container" style="max-width:760px">
+    <div class="sec-head"><h2>Get in Touch</h2><div class="bar"></div><p>Call, email, or send a message and a specialist will follow up.</p></div>
+    <form onsubmit="event.preventDefault();alert('Thanks — we will contact you shortly.');return false;" style="display:grid;gap:14px">
+      <input required placeholder="Full name" style="padding:14px 16px;border:1px solid #ddd;border-radius:8px;font:inherit"/>
+      <input required type="email" placeholder="Email" style="padding:14px 16px;border:1px solid #ddd;border-radius:8px;font:inherit"/>
+      <input placeholder="Phone" style="padding:14px 16px;border:1px solid #ddd;border-radius:8px;font:inherit"/>
+      <textarea required rows="5" placeholder="How can we help?" style="padding:14px 16px;border:1px solid #ddd;border-radius:8px;font:inherit"></textarea>
+      <button class="btn" type="submit">Send Message</button>
+    </form>
+    <p style="margin-top:24px;opacity:.8">Email: hello@example.com · Phone: (555) 010-2000</p>
+  </div></section>
+</div>`);
+  }
+
+  for (const token of wants) {
+    if (!token.startsWith("property:")) continue;
+    const slug = token.slice("property:".length);
+    if (!slug) continue;
+    if (hasPrototypePageId(out, [`page-${slug}`, `page-property-${slug}`, slug])) {
+      continue;
+    }
+    const title = slug
+      .replace(/-/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    chunks.push(`<div class="page" id="page-${slug}" data-page="${slug}" data-key="${slug}">
+  <div class="container detail" style="padding:40px 20px">
+    <div class="crumb"><a href="#/properties">← Back to Properties</a> / ${title}</div>
+    <h1>${title}</h1>
+    <p>Full details for this listing are being finalized. Contact us to schedule a private viewing.</p>
+    <div class="actions" style="margin-top:24px"><a href="#/contact" class="btn">Inquire Now</a> <a href="#/properties" class="btn btn-outline">Back to Listings</a></div>
+  </div>
+</div>`);
+  }
+
+  if (!chunks.length) return out;
+  const missing = chunks.join("\n");
+  if (/<footer[\s>]/i.test(out)) return out.replace(/<footer[\s>]/i, `${missing}<footer`);
+  if (/<\/body>/i.test(out)) return out.replace(/<\/body>/i, `${missing}</body>`);
+  return `${out}${missing}`;
+}
+
+/**
+ * Make prototype HTML safe to preview inside a sandboxed srcDoc iframe.
+ * Relative links would otherwise navigate into the host Next.js app
+ * (e.g. Design Review). Force in-page hash navigation instead.
+ */
+export function preparePrototypeHtmlForPreview(html: string): string {
+  let out = ensurePrototypeNavPages(String(html || "").trim());
+  if (!out) return out;
+
+  // Never let prototype links break out of the preview iframe.
+  out = out.replace(
+    /\s+target=["'](_parent|_top|_blank)["']/gi,
+    ' target="_self"',
+  );
+
+  // Resolve common hash-router style links (#/, #/about) to page ids used
+  // by generated prototypes (home / page-home / about / page-about...).
+  const ids = new Set(
+    [...out.matchAll(/\bid=["']([^"']+)["']/gi)].map((m) => m[1]),
+  );
+  const resolvePageId = (raw: string) => {
+    let token = String(raw || "")
+      .trim()
+      .replace(/^#/, "")
+      .replace(/^\/+/, "")
+      .toLowerCase();
+    if (!token || token === "index" || token === "index.html") token = "home";
+    if (token.startsWith("property/")) {
+      const slug = token.slice("property/".length);
+      const options = [
+        `page-${slug}`,
+        `page-property-${slug}`,
+        slug,
+      ];
+      for (const id of options) if (ids.has(id)) return id;
+      return `page-${slug}`;
+    }
+    token = token.split("/")[0] || "home";
+    const aliases: Record<string, string[]> = {
+      home: ["home", "page-home"],
+      about: ["about", "page-about", "about-us"],
+      contact: ["contact", "page-contact", "contact-us"],
+      properties: ["properties", "page-properties", "listings"],
+    };
+    const options = aliases[token] || [token, `page-${token}`];
+    for (const id of options) if (ids.has(id)) return id;
+    return options[0];
+  };
+
+  out = out.replace(/href=["']([^"']+)["']/gi, (full, href: string) => {
+    const h = String(href || "").trim();
+    if (
+      !h ||
+      /^https?:/i.test(h) ||
+      /^mailto:/i.test(h) ||
+      /^tel:/i.test(h) ||
+      h.startsWith("data:")
+    ) {
+      return full;
+    }
+    if (h.startsWith("#")) return `href="#${resolvePageId(h)}"`;
+    // Relative paths like /about must stay inside the prototype.
+    return `href="#${resolvePageId(h)}"`;
+  });
+
+  // Critical CSS fallback: if JS fails, still show the home page.
+  // Once the router marks <html class="aiwp-routed">, only .active pages show
+  // (so About/Contact/Properties can actually replace Home).
+  const fallbackCss = `<style id="aiwp-preview-page-fallback">
+.page{display:none!important}
+.page.active,.page.is-active{display:block!important}
+html:not(.aiwp-routed) #home,html:not(.aiwp-routed) #page-home{display:block!important}
+</style>`;
+  if (/<\/head>/i.test(out)) {
+    out = out.replace(/<\/head>/i, `${fallbackCss}</head>`);
+  } else {
+    out = fallbackCss + out;
+  }
+
+  // Ensure home page is marked active in markup.
+  out = out.replace(
+    /(<[^>]*\bid=["'](?:home|page-home)["'][^>]*class=["'])([^"']*)(["'])/i,
+    (_full, pre: string, cls: string, post: string) => {
+      const next = /\b(active|is-active)\b/i.test(cls)
+        ? cls
+        : `${cls} active is-active`.trim();
+      return `${pre}${next}${post}`;
+    },
+  );
+  out = out.replace(
+    /(<[^>]*class=["'])([^"']*)(["'][^>]*\bid=["'](?:home|page-home)["'])/i,
+    (_full, pre: string, cls: string, post: string) => {
+      const next = /\b(active|is-active)\b/i.test(cls)
+        ? cls
+        : `${cls} active is-active`.trim();
+      return `${pre}${next}${post}`;
+    },
+  );
+
+  // Safe in-page router (no fragile escaped regexes).
+  const router = `<script>(function(){
+try{document.documentElement.classList.add('aiwp-routed')}catch(e){}
+function qs(s,r){return (r||document).querySelector(s)}
+function qsa(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))}
+function norm(v){return String(v||'').replace(/^#/,'').replace(/^\\/+/,'').toLowerCase()}
+function pageMatches(p,target){
+  if(!p||!target) return false;
+  var id=String(p.id||'').toLowerCase();
+  var key=String(p.getAttribute('data-key')||p.getAttribute('data-page')||'').toLowerCase();
+  var bare=id.replace(/^page-/,'');
+  var t=String(target).toLowerCase();
+  var tBare=t.replace(/^page-/,'');
+  if(tBare.indexOf('property-')===0) tBare=tBare.slice('property-'.length);
+  return id===t || id===('page-'+t) || id===('page-'+tBare) || id===('page-property-'+tBare) || bare===t || bare===tBare || key===t || key===tBare;
+}
+function showPage(raw){
+  var pages=qsa('.page,[data-page],[data-key]');
+  var target=norm(raw)||'home';
+  if(target.indexOf('property/')===0){
+    target=target.slice('property/'.length);
+  } else {
+    target=target.split('/')[0]||'home';
+  }
+  if(!pages.length){
+    var el=document.getElementById(target)||document.getElementById('page-'+target)||document.getElementById('page-property-'+target);
+    if(el) el.scrollIntoView({behavior:'smooth',block:'start'});
+    return;
+  }
+  var found=false;
+  pages.forEach(function(p){
+    var on=pageMatches(p,target);
+    if(on) found=true;
+    p.classList.toggle('active',on);
+    p.classList.toggle('is-active',on);
+    p.style.setProperty('display', on ? 'block' : 'none', 'important');
+  });
+  if(!found){
+    var home=qs('#page-home,#home,[data-key="home"]')||pages[0];
+    if(home){
+      home.classList.add('active');
+      home.classList.add('is-active');
+      home.style.setProperty('display','block','important');
+    }
+  }
+  try{window.scrollTo(0,0)}catch(e){}
+}
+function normalizeHref(href){
+  href=String(href||'').trim();
+  if(!href) return 'home';
+  if(/^https?:/i.test(href)||/^mailto:/i.test(href)||/^tel:/i.test(href)) return null;
+  if(href.charAt(0)==='#'){
+    var h=norm(href);
+    if(!h) return 'home';
+    if(h.indexOf('property/')===0) return h.slice('property/'.length);
+    return h.split('/')[0]||'home';
+  }
+  return norm(href).split('/')[0]||'home';
+}
+function fromHash(){showPage((location.hash||'#home'))}
+document.addEventListener('click',function(e){
+  var t=e.target;
+  var a=t && t.closest ? t.closest('a') : null;
+  if(!a) return;
+  var href=a.getAttribute('href');
+  if(href==null) return;
+  var id=normalizeHref(href);
+  if(id==null) return;
+  e.preventDefault();
+  e.stopPropagation();
+  a.setAttribute('target','_self');
+  var next='#'+id;
+  if(location.hash!==next) location.hash=next;
+  else showPage(id);
+},true);
+window.addEventListener('hashchange',fromHash);
+var burger=qs('#burger,.burger');
+if(burger){
+  burger.addEventListener('click',function(ev){
+    ev.preventDefault();
+    burger.classList.toggle('open');
+    var nav=qs('#navlinks,.nav-links,nav .links,#mmenu,.mobile-menu');
+    if(nav){
+      nav.classList.toggle('open');
+      nav.style.display=nav.classList.contains('open')?'flex':'';
+    }
+  });
+}
+fromHash();
+})();</script>`;
+
+  // Replace prior routers, then inject the safe one.
+  out = out.replace(/<script\b[\s\S]*?<\/script>/gi, (block) =>
+    /showPage\(|location\.hash|hashchange/i.test(block) ? "" : block,
+  );
+  if (/<\/body>/i.test(out)) out = out.replace(/<\/body>/i, `${router}</body>`);
+  else out += router;
+
+  return out;
+}
+
 async function waitForIframeLoad(iframe: HTMLIFrameElement) {
   await new Promise<void>((resolve, reject) => {
     const timer = window.setTimeout(() => resolve(), 2_000);

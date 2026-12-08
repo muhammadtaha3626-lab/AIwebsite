@@ -36,6 +36,7 @@ import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import {
   EmptyState,
   ErrorState,
+  LoadingSkeleton,
   PageHeader,
   StatusChip,
 } from "@/components/ui";
@@ -45,6 +46,7 @@ import {
   downloadDesignPng,
   downloadTextFile,
   pickPreviewImageUrl,
+  preparePrototypeHtmlForPreview,
   safeDisplayText,
 } from "./designShareDownloads";
 
@@ -124,6 +126,7 @@ export function DesignReviewView({ mode }: Props) {
   const [items, setItems] = React.useState<DesignConcept[]>([]);
   const [selectedId, setSelectedId] = React.useState<string>("");
   const [viewport, setViewport] = React.useState<"desktop" | "mobile">("desktop");
+  const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [shareError, setShareError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -134,18 +137,26 @@ export function DesignReviewView({ mode }: Props) {
   const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
   const [shareBusy, setShareBusy] = React.useState<"png" | "pdf" | null>(null);
 
-  const load = React.useCallback(async () => {
-    const res = await fetch("/api/v1/design-concepts?limit=30");
-    const body = await res.json();
-    if (!res.ok) throw new Error(body?.error?.message ?? "Failed to load");
-    const list = (body.items ?? []) as DesignConcept[];
-    setItems(list);
-    setLoadError(null);
-    setSelectedId((prev) => {
-      if (prev && list.some((i) => i.id === prev)) return prev;
-      const reviewable = list.find((i) => isReviewable(i.status));
-      return reviewable?.id ?? list[0]?.id ?? "";
-    });
+  const load = React.useCallback(async (options?: { quiet?: boolean }) => {
+    if (!options?.quiet) {
+      setLoading(true);
+      setLoadError(null);
+    }
+    try {
+      const res = await fetch("/api/v1/design-concepts?limit=30");
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error?.message ?? "Failed to load");
+      const list = (body.items ?? []) as DesignConcept[];
+      setItems(list);
+      setLoadError(null);
+      setSelectedId((prev) => {
+        if (prev && list.some((i) => i.id === prev)) return prev;
+        const reviewable = list.find((i) => isReviewable(i.status));
+        return reviewable?.id ?? list[0]?.id ?? "";
+      });
+    } finally {
+      if (!options?.quiet) setLoading(false);
+    }
   }, []);
 
   React.useEffect(() => {
@@ -161,11 +172,14 @@ export function DesignReviewView({ mode }: Props) {
       : selected?.desktop_preview_data_url;
   // Approved packages often store multi-file html (links to style.css). Prefer
   // the original interactive prototype, then inlined WordPress custom HTML.
-  const htmlPreview =
+  const rawHtmlPreview =
     selected?.prototype_html?.trim() ||
     selected?.wordpress_custom_html?.trim() ||
     selected?.wordpress_package?.custom_html?.trim() ||
     "";
+  const htmlPreview = rawHtmlPreview
+    ? preparePrototypeHtmlForPreview(rawHtmlPreview)
+    : "";
   const useHtmlPreview = Boolean(htmlPreview);
   const canExpand = useHtmlPreview || Boolean(previewUrl);
   const shareImageUrl = pickPreviewImageUrl({
@@ -223,12 +237,12 @@ export function DesignReviewView({ mode }: Props) {
       if (decision === "approved" || body.regenerating) {
         for (const delay of [8000, 20000, 45000]) {
           window.setTimeout(() => {
-            void load().catch(() => undefined);
+            void load({ quiet: true }).catch(() => undefined);
           }, delay);
         }
       }
       setFeedback("");
-      await load();
+      await load({ quiet: true });
     } catch (e) {
       setShareError(e instanceof Error ? e.message : "Decision failed");
     } finally {
@@ -333,7 +347,11 @@ export function DesignReviewView({ mode }: Props) {
             <iframe
               title={`${viewport} HTML prototype`}
               srcDoc={htmlPreview}
-              sandbox="allow-same-origin"
+              // allow-scripts: in-page hash routing works.
+              // Do NOT add allow-same-origin — relative hrefs would navigate this
+              // iframe into the Next.js app (e.g. Design Review) instead of
+              // staying inside the prototype.
+              sandbox="allow-scripts"
               style={{
                 width: "100%",
                 height: "100%",
@@ -394,12 +412,14 @@ export function DesignReviewView({ mode }: Props) {
         </Alert>
       ) : null}
 
-      {!items.length ? (
+      {loading ? (
+        <LoadingSkeleton variant="page" />
+      ) : !loadError && !items.length ? (
         <EmptyState
           title="No design concepts yet"
           description="When a meeting notes workflow finishes, the design preview appears here for review and client sharing."
         />
-      ) : (
+      ) : items.length ? (
         <Box
           sx={{
             display: "grid",
@@ -898,7 +918,7 @@ export function DesignReviewView({ mode }: Props) {
             ) : null}
           </Stack>
         </Box>
-      )}
+      ) : null}
 
       <Dialog open={approveOpen} onClose={() => setApproveOpen(false)}>
         <DialogTitle>Approve this design?</DialogTitle>

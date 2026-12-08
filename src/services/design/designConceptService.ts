@@ -335,6 +335,7 @@ export type DesignDecisionResult = {
   nextProviderLabel: string | null;
   resumedWait: boolean;
   regenerating: boolean;
+  packagingTriggered: boolean;
 };
 
 export async function decideDesignConcept(input: {
@@ -494,13 +495,15 @@ export async function decideDesignConcept(input: {
   // Prefer the Wait loop (same n8n execution → rotate agent → regenerate → Wait again).
   // Only start a new webhook execution when Wait resume failed (expired / missing URL).
   let regenerating = false;
+  let packagingTriggered = false;
+  const webhookBase =
+    process.env.N8N_BASE_URL?.replace(/\/$/, "") ||
+    "https://n8n.bestechvision.com";
+
   if (input.decision === "rejected" && rotatedProvider) {
     if (resumedWait) {
       regenerating = true;
     } else {
-      const webhookBase =
-        process.env.N8N_BASE_URL?.replace(/\/$/, "") ||
-        "https://n8n.bestechvision.com";
       const payload = {
         clientEmail:
           asString(existingPhase1.client_email) ||
@@ -524,6 +527,9 @@ export async function decideDesignConcept(input: {
         previousConceptId: input.conceptId,
         parentConceptId: input.conceptId,
         rejectionFeedback: input.feedback?.trim() || null,
+        // Keep the rejected prototype so n8n can surgically edit only requested parts.
+        previousPrototypeHtml: asString(concept.prototype_html) || null,
+        prototypeHtml: asString(concept.prototype_html) || null,
         versionNumber:
           typeof concept.version_number === "number"
             ? concept.version_number + 1
@@ -555,6 +561,73 @@ export async function decideDesignConcept(input: {
     }
   }
 
+  // Approve: package + upload existing concept when Wait resume is spent (no new design version).
+  if (input.decision === "approved" && !resumedWait) {
+    const prototypeHtml = asString(concept.prototype_html);
+    const requirements =
+      existingSpec.requirements && typeof existingSpec.requirements === "object"
+        ? existingSpec.requirements
+        : existingPhase1.requirements &&
+            typeof existingPhase1.requirements === "object"
+          ? existingPhase1.requirements
+          : null;
+    const designVersionLabel =
+      asString(concept.design_version_label) ||
+      asString(existingPhase1.design_version_label);
+    const payload = {
+      clientEmail:
+        asString(existingPhase1.client_email) ||
+        asString((concept as { client_email?: string }).client_email),
+      clientFolderId: asString(existingPhase1.drive_client_folder_id),
+      transcriptFileId: asString(existingPhase1.drive_transcript_file_id),
+      transcriptFileName: asString(existingPhase1.drive_transcript_file_name),
+      generationsFolderId: asString(existingPhase1.drive_generation_folder_id),
+      meetingId: concept.meeting_id,
+      projectId: concept.project_id,
+      clientId: concept.client_id,
+      decision: "approved" as const,
+      approveExisting: true,
+      forceApprovePackage: true,
+      approvedConceptId: input.conceptId,
+      previousConceptId: input.conceptId,
+      parentConceptId: input.conceptId,
+      designProvider: currentProvider,
+      previousProvider: currentProvider,
+      versionNumber:
+        typeof concept.version_number === "number" ? concept.version_number : 1,
+      contentHash: input.expectedContentHash,
+      ...(prototypeHtml ? { prototypeHtml } : {}),
+      ...(designVersionLabel ? { designVersionLabel } : {}),
+      ...(requirements ? { requirements } : {}),
+      ...(asString(concept.title) ? { title: asString(concept.title) } : {}),
+    };
+
+    if (
+      payload.clientEmail &&
+      payload.clientFolderId &&
+      payload.transcriptFileId
+    ) {
+      try {
+        const packRes = await fetch(
+          `${webhookBase}/webhook/${N8N_WEBHOOK_PATHS.transcriptToWebsiteDesign}`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "ngrok-skip-browser-warning": "true",
+            },
+            body: JSON.stringify(payload),
+          },
+        );
+        packagingTriggered = packRes.ok;
+      } catch {
+        packagingTriggered = false;
+      }
+    }
+  } else if (input.decision === "approved" && resumedWait) {
+    packagingTriggered = true;
+  }
+
   await supabase.from("audit_logs").insert({
     actor_user_id: input.actorUserId,
     client_id: input.clientId,
@@ -568,6 +641,7 @@ export async function decideDesignConcept(input: {
       next_provider: rotatedProvider,
       resumed_wait: resumedWait,
       regenerating,
+      packaging_triggered: packagingTriggered,
     },
   });
 
@@ -579,6 +653,7 @@ export async function decideDesignConcept(input: {
       : null,
     resumedWait,
     regenerating,
+    packagingTriggered,
   };
 }
 
