@@ -8,6 +8,13 @@ export const metadata: Metadata = {
   title: APP_NAME,
   description:
     "Agency platform for clients, transcripts, AI website generation, Elementor editing, versions, and approvals.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32" },
+      { url: "/brand/proweb365-mark.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({

@@ -1,7 +1,8 @@
 "use client";
 
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
-import { AppBar, IconButton, Stack, Toolbar, Typography } from "@mui/material";
+import { AppBar, IconButton, Stack, Toolbar } from "@mui/material";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { ColorModeToggle, NotificationButton } from "./ShellActions";
 
 type TopBarProps = {
@@ -25,9 +26,13 @@ export function TopBar({ title, onMenuClick }: TopBarProps) {
       }}
     >
       <Toolbar sx={{ gap: 1 }}>
-        <Typography variant="h6" component="div" sx={{ flexGrow: 1 }} noWrap>
-          {title}
-        </Typography>
+        <Stack
+          direction="row"
+          sx={{ flexGrow: 1, minWidth: 0, alignItems: "center" }}
+          aria-label={title}
+        >
+          <BrandLogo variant="full" height={32} />
+        </Stack>
         <NotificationButton />
         <ColorModeToggle />
         <Stack direction="row" sx={{ alignItems: "center" }}>

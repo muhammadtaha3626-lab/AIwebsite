@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import {
   Avatar,
@@ -21,6 +20,7 @@ import {
   Typography,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import type { NavItem } from "@/config/navigation";
 import { DRAWER_WIDTH } from "@/theme/appTheme";
 import type { AppRole } from "@/types/database";
@@ -118,31 +118,17 @@ function DrawerContent({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <Stack direction="row" spacing={1.25} alignItems="center" sx={{ p: 1.5 }}>
-        <Box
-          sx={{
-            width: 28,
-            height: 28,
-            borderRadius: "999px",
-            display: "grid",
-            placeItems: "center",
-            color: "primary.contrastText",
-            bgcolor: "primary.main",
-            flexShrink: 0,
-          }}
-        >
-          <DashboardRoundedIcon sx={{ fontSize: 16 }} />
-        </Box>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle2" noWrap>
-            {title}
+      <Stack
+        spacing={0.5}
+        sx={{ px: 1.5, py: 1.25 }}
+        aria-label={`${title}${subtitle ? ` — ${subtitle}` : ""}`}
+      >
+        <BrandLogo variant="full" height={44} />
+        {subtitle ? (
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ px: 0.25 }}>
+            {subtitle}
           </Typography>
-          {subtitle ? (
-            <Typography variant="caption" color="text.secondary" noWrap>
-              {subtitle}
-            </Typography>
-          ) : null}
-        </Box>
+        ) : null}
       </Stack>
       <Divider />
       <Box sx={{ overflow: "auto", flex: 1, display: "flex", flexDirection: "column" }}>
