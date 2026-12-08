@@ -491,75 +491,14 @@ export async function decideDesignConcept(input: {
     }
   }
 
-  // Reject must create exactly one new version.
-  // Prefer the Wait loop (same n8n execution → rotate agent → regenerate → Wait again).
-  // Only start a new webhook execution when Wait resume failed (expired / missing URL).
+  // Parallel Claude/ChatGPT/Gemini concepts are created up front. Rejecting one
+  // records feedback only — it does not auto-spawn the next provider.
   let regenerating = false;
   let packagingTriggered = false;
+  let siblingsSuperseded = 0;
   const webhookBase =
     process.env.N8N_BASE_URL?.replace(/\/$/, "") ||
     "https://n8n.bestechvision.com";
-
-  if (input.decision === "rejected" && rotatedProvider) {
-    if (resumedWait) {
-      regenerating = true;
-    } else {
-      const payload = {
-        clientEmail:
-          asString(existingPhase1.client_email) ||
-          asString((concept as { client_email?: string }).client_email),
-        clientFolderId: asString(existingPhase1.drive_client_folder_id),
-        transcriptFileId: asString(existingPhase1.drive_transcript_file_id),
-        transcriptFileName: asString(
-          existingPhase1.drive_transcript_file_name,
-        ),
-        generationsFolderId: asString(
-          existingPhase1.drive_generation_folder_id,
-        ),
-        meetingId: concept.meeting_id,
-        projectId: concept.project_id,
-        clientId: concept.client_id,
-        regenerate: true,
-        forceRegenerate: true,
-        designProvider: rotatedProvider,
-        nextProvider: rotatedProvider,
-        previousProvider: currentProvider,
-        previousConceptId: input.conceptId,
-        parentConceptId: input.conceptId,
-        rejectionFeedback: input.feedback?.trim() || null,
-        // Keep the rejected prototype so n8n can surgically edit only requested parts.
-        previousPrototypeHtml: asString(concept.prototype_html) || null,
-        prototypeHtml: asString(concept.prototype_html) || null,
-        versionNumber:
-          typeof concept.version_number === "number"
-            ? concept.version_number + 1
-            : 2,
-      };
-
-      if (
-        payload.clientEmail &&
-        payload.clientFolderId &&
-        payload.transcriptFileId
-      ) {
-        try {
-          const regenRes = await fetch(
-            `${webhookBase}/webhook/${N8N_WEBHOOK_PATHS.transcriptToWebsiteDesign}`,
-            {
-              method: "POST",
-              headers: {
-                "content-type": "application/json",
-                "ngrok-skip-browser-warning": "true",
-              },
-              body: JSON.stringify(payload),
-            },
-          );
-          regenerating = regenRes.ok;
-        } catch {
-          regenerating = false;
-        }
-      }
-    }
-  }
 
   // Approve: package + upload existing concept when Wait resume is spent (no new design version).
   if (input.decision === "approved" && !resumedWait) {
@@ -628,6 +567,16 @@ export async function decideDesignConcept(input: {
     packagingTriggered = true;
   }
 
+  if (input.decision === "approved") {
+    siblingsSuperseded = await supersedeSiblingDesignConcepts({
+      approvedConceptId: input.conceptId,
+      clientId: input.clientId,
+      actorUserId: input.actorUserId,
+      driveTranscriptFileId: asString(existingPhase1.drive_transcript_file_id),
+      meetingId: concept.meeting_id,
+    });
+  }
+
   await supabase.from("audit_logs").insert({
     actor_user_id: input.actorUserId,
     client_id: input.clientId,
@@ -642,19 +591,82 @@ export async function decideDesignConcept(input: {
       resumed_wait: resumedWait,
       regenerating,
       packaging_triggered: packagingTriggered,
+      siblings_superseded: siblingsSuperseded,
     },
   });
 
   return {
     concept: hydrateDesignConceptRow(data as DesignConceptRow) as DesignConceptRow,
-    nextProvider: rotatedProvider,
-    nextProviderLabel: rotatedProvider
-      ? designProviderLabel(rotatedProvider)
-      : null,
+    nextProvider: null,
+    nextProviderLabel: null,
     resumedWait,
     regenerating,
     packagingTriggered,
   };
+}
+
+async function supersedeSiblingDesignConcepts(input: {
+  approvedConceptId: string;
+  clientId: string;
+  actorUserId: string;
+  driveTranscriptFileId: string | null;
+  meetingId: string | null;
+}): Promise<number> {
+  const supabase = getSupabaseServiceClient();
+  let query = supabase
+    .from("design_concepts")
+    .select("id, status, design_spec")
+    .eq("client_id", input.clientId)
+    .neq("id", input.approvedConceptId)
+    .in("status", ["ready", "awaiting_approval", "generating", "rendering", "queued"]);
+
+  if (input.meetingId) {
+    query = query.eq("meeting_id", input.meetingId);
+  }
+
+  const { data: candidates, error } = await query;
+  if (error || !candidates?.length) return 0;
+
+  const siblingIds = candidates
+    .filter((row) => {
+      if (!input.driveTranscriptFileId) return Boolean(input.meetingId);
+      const spec =
+        row.design_spec && typeof row.design_spec === "object"
+          ? (row.design_spec as Record<string, unknown>)
+          : {};
+      const phase1 =
+        spec.phase1 && typeof spec.phase1 === "object"
+          ? (spec.phase1 as Record<string, unknown>)
+          : {};
+      return (
+        asString(phase1.drive_transcript_file_id) === input.driveTranscriptFileId
+      );
+    })
+    .map((row) => row.id);
+
+  if (!siblingIds.length) return 0;
+
+  const decidedAt = new Date().toISOString();
+  const { data: updated, error: updateError } = await supabase
+    .from("design_concepts")
+    .update({
+      status: "rejected",
+      decision_feedback: "Superseded by approved parallel design concept.",
+      decided_by: input.actorUserId,
+      decided_at: decidedAt,
+      updated_at: decidedAt,
+    })
+    .in("id", siblingIds)
+    .in("status", ["ready", "awaiting_approval", "generating", "rendering", "queued"])
+    .select("id");
+
+  if (updateError) {
+    throw new AppError("INTERNAL", "Failed to supersede sibling design concepts.", {
+      cause: updateError,
+    });
+  }
+
+  return updated?.length ?? 0;
 }
 
 function asString(value: unknown): string | null {
@@ -802,12 +814,19 @@ export async function applyDesignConceptWorkflowCallback(input: {
       );
     }
 
+    const provider =
+      normalizeDesignProvider(result.provider) ??
+      normalizeDesignProvider(result.design_provider) ??
+      "anthropic";
+
     // Prefer content_hash / design_spec until Drive columns are migrated live.
+    // Hash includes provider so Claude/ChatGPT/Gemini concepts stay distinct.
     const contentHash =
       asString(result.content_hash) ??
       hashContent([
         driveTranscriptFileId,
         asString(result.design_version_label) || "v1",
+        provider,
         "client_drive_transcript",
       ]);
 
@@ -823,16 +842,26 @@ export async function applyDesignConceptWorkflowCallback(input: {
     if (!existingByTranscript?.id) {
       const { data: bySpec } = await supabase
         .from("design_concepts")
-        .select("id, status")
+        .select("id, status, provider, design_spec")
         .filter(
           "design_spec->phase1->>drive_transcript_file_id",
           "eq",
           driveTranscriptFileId,
         )
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      existingByTranscript = bySpec;
+        .limit(10);
+      const match = (bySpec ?? []).find((row) => {
+        const rowProvider =
+          normalizeDesignProvider(row.provider) ??
+          normalizeDesignProvider(
+            row.design_spec &&
+              typeof row.design_spec === "object" &&
+              (row.design_spec as { phase1?: { design_provider?: string } })
+                .phase1?.design_provider,
+          );
+        return rowProvider === provider;
+      });
+      existingByTranscript = match ?? null;
     }
 
     const canReuseExisting =
@@ -857,14 +886,27 @@ export async function applyDesignConceptWorkflowCallback(input: {
       const projectId = await resolveOptionalProjectId(
         asString(input.projectId) ?? asString(result.project_id),
       );
-      const versionNumber =
-        typeof result.version_number === "number" && result.version_number > 0
-          ? Math.floor(result.version_number)
-          : 1;
-      const provider =
-        normalizeDesignProvider(result.provider) ??
-        normalizeDesignProvider(result.design_provider) ??
-        "anthropic";
+      // Allocate a meeting-scoped version so parallel providers never collide
+      // on UNIQUE (meeting_id, version_number). Provider ordinal keeps
+      // simultaneous Claude/ChatGPT/Gemini inserts distinct when they share max.
+      const providerOrdinal =
+        provider === "openai" ? 2 : provider === "gemini" ? 3 : 1;
+      let versionNumber = providerOrdinal;
+      if (meetingId) {
+        const { data: maxRow } = await supabase
+          .from("design_concepts")
+          .select("version_number")
+          .eq("meeting_id", meetingId)
+          .order("version_number", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        versionNumber = (maxRow?.version_number ?? 0) + providerOrdinal;
+      } else if (
+        typeof result.version_number === "number" &&
+        result.version_number > 0
+      ) {
+        versionNumber = Math.floor(result.version_number);
+      }
       const parentConceptId = asUuid(result.parent_concept_id);
 
       const { data: created, error } = await supabase
@@ -888,6 +930,17 @@ export async function applyDesignConceptWorkflowCallback(input: {
           prompt_version: "design-concept-drive-transcript-v1",
           live_ai: false,
           render_mode: "stub",
+          client_email: clientEmail,
+          drive_client_folder_id: driveClientFolderId,
+          drive_transcript_file_id: driveTranscriptFileId,
+          drive_transcript_file_name: asString(
+            result.drive_transcript_file_name,
+          ),
+          drive_generation_folder_id: asString(
+            result.drive_generation_folder_id,
+          ),
+          drive_design_folder_id: asString(result.drive_design_folder_id),
+          design_version_label: asString(result.design_version_label),
           design_spec: {
             source: "client_drive_transcript",
             meeting_ref: asString(result.meeting_id),

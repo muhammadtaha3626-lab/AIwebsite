@@ -1,7 +1,7 @@
 {
   "name": "AIWP 53 - Transcript to Website Design",
   "meta": {
-    "description": "Phase 1: After AIWP 52 saves a transcript, analyze with Claude, render PNG via qa-runner, save to 08_Website_Generations, send to dashboard, Wait for approval."
+    "description": "Transcript → requirements → parallel Claude/ChatGPT/Gemini design concepts → PNG → Design Review. Approve one; siblings are superseded in the dashboard."
   },
   "settings": {
     "executionOrder": "v1",
@@ -84,6 +84,30 @@
               "name": "n8nBaseUrl",
               "value": "={{ $vars.WEBHOOK_URL || $env.WEBHOOK_URL || $env.N8N_BASE_URL || '' }}",
               "type": "string"
+            },
+            {
+              "id": "a9",
+              "name": "openaiApiKey",
+              "value": "={{ $vars.OPENAI_API_KEY || $env.OPENAI_API_KEY || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a10",
+              "name": "openaiModel",
+              "value": "={{ $vars.OPENAI_DESIGN_MODEL || $env.OPENAI_DESIGN_MODEL || $vars.OPENAI_MODEL || $env.OPENAI_MODEL || 'gpt-4.1' }}",
+              "type": "string"
+            },
+            {
+              "id": "a11",
+              "name": "geminiApiKey",
+              "value": "={{ $vars.GEMINI_API_KEY || $env.GEMINI_API_KEY || $vars.GOOGLE_AI_API_KEY || $env.GOOGLE_AI_API_KEY || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a12",
+              "name": "geminiModel",
+              "value": "={{ $vars.GEMINI_DESIGN_MODEL || $env.GEMINI_DESIGN_MODEL || $vars.GEMINI_MODEL || $env.GEMINI_MODEL || 'gemini-2.0-flash' }}",
+              "type": "string"
             }
           ]
         },
@@ -100,7 +124,7 @@
       "name": "Validate Transcript Payload",
       "type": "n8n-nodes-base.code",
       "parameters": {
-        "jsCode": "const root = $input.first().json;\nconst body = root.body || root;\nconst clientEmail = String(body.clientEmail || body.client_email || '').trim().toLowerCase();\nconst clientFolderId = String(body.clientFolderId || body.drive_client_folder_id || body.driveFolderId || '').trim();\nconst transcriptFileId = String(body.transcriptFileId || body.savedDriveFileId || body.drive_transcript_file_id || '').trim();\nconst transcriptFileName = String(body.transcriptFileName || body.savedFileName || 'Meeting transcript').trim();\nif (!clientEmail) throw new Error('clientEmail required');\nif (!clientFolderId) throw new Error('clientFolderId required');\nif (!transcriptFileId) throw new Error('transcriptFileId required');\nreturn [{ json: {\n  clientEmail,\n  clientFolderId,\n  transcriptFileId,\n  transcriptFileName,\n  meetingId: body.meetingId || body.meeting_id || null,\n  projectId: body.projectId || body.project_id || null,\n  clientId: body.clientId || body.client_id || null,\n  generationsFolderId: body.generationsFolderId || body.generations_folder_id || null,\n  brandFolderId: body.brandFolderId || body.brand_folder_id || null,\n  logosFolderId: body.logosFolderId || body.logos_folder_id || null,\n  imagesFolderId: body.imagesFolderId || body.images_folder_id || null,\n  contentFolderId: body.contentFolderId || body.content_folder_id || null,\n  testimonialsFolderId: body.testimonialsFolderId || body.testimonials_folder_id || null,\n  supabaseUrl: body.supabaseUrl || null,\n  appBaseUrl: String(body.appBaseUrl || $('Load Runtime Config').first().json.appBaseUrl || '').replace(/\\/$/, ''),\n  renderServiceUrl: String($('Load Runtime Config').first().json.renderServiceUrl || '').replace(/\\/$/, ''),\n  anthropicModel: $('Load Runtime Config').first().json.anthropicModel || 'claude-sonnet-4-5',\n}}];"
+        "jsCode": "const root = $input.first().json;\nconst body = root.body || root;\nconst clientEmail = String(body.clientEmail || body.client_email || '').trim().toLowerCase();\nconst clientFolderId = String(body.clientFolderId || body.drive_client_folder_id || body.driveFolderId || '').trim();\nconst transcriptFileId = String(body.transcriptFileId || body.savedDriveFileId || body.drive_transcript_file_id || '').trim();\nconst transcriptFileName = String(body.transcriptFileName || body.savedFileName || 'Meeting transcript').trim();\nif (!clientEmail) throw new Error('clientEmail required');\nif (!clientFolderId) throw new Error('clientFolderId required');\nif (!transcriptFileId) throw new Error('transcriptFileId required');\n\nfunction normalizeProvider(value) {\n  const raw = String(value || '').trim().toLowerCase();\n  if (!raw) return null;\n  if (raw === 'anthropic' || raw === 'claude') return 'anthropic';\n  if (raw === 'openai' || raw === 'gpt' || raw === 'chatgpt') return 'openai';\n  if (raw === 'gemini' || raw === 'google' || raw === 'google_gemini') return 'gemini';\n  return null;\n}\n\nconst designProvider = normalizeProvider(body.designProvider || body.design_provider || body.nextProvider);\nconst skipParallelFanout = body.skipParallelFanout === true || body.skip_parallel_fanout === true;\nconst approveExisting = body.approveExisting === true || body.forceApprovePackage === true;\nconst regenerate = body.regenerate === true || body.forceRegenerate === true;\nconst cfg = $('Load Runtime Config').first().json;\n\nreturn [{ json: {\n  clientEmail,\n  clientFolderId,\n  transcriptFileId,\n  transcriptFileName,\n  meetingId: body.meetingId || body.meeting_id || null,\n  projectId: body.projectId || body.project_id || null,\n  clientId: body.clientId || body.client_id || null,\n  generationsFolderId: body.generationsFolderId || body.generations_folder_id || null,\n  brandFolderId: body.brandFolderId || body.brand_folder_id || null,\n  logosFolderId: body.logosFolderId || body.logos_folder_id || null,\n  imagesFolderId: body.imagesFolderId || body.images_folder_id || null,\n  contentFolderId: body.contentFolderId || body.content_folder_id || null,\n  testimonialsFolderId: body.testimonialsFolderId || body.testimonials_folder_id || null,\n  supabaseUrl: body.supabaseUrl || null,\n  appBaseUrl: String(body.appBaseUrl || cfg.appBaseUrl || '').replace(/\\/$/, ''),\n  renderServiceUrl: String(cfg.renderServiceUrl || '').replace(/\\/$/, ''),\n  anthropicModel: cfg.anthropicModel || 'claude-sonnet-4-5',\n  openaiModel: cfg.openaiModel || 'gpt-4.1',\n  geminiModel: cfg.geminiModel || 'gemini-2.0-flash',\n  designProvider,\n  skipParallelFanout,\n  approveExisting,\n  regenerate,\n  rejectionFeedback: body.rejectionFeedback || body.feedback || null,\n  previousConceptId: body.previousConceptId || body.parentConceptId || null,\n  previousPrototypeHtml: body.previousPrototypeHtml || body.prototypeHtml || null,\n  rawTriggerBody: body,\n}}];"
       }
     },
     {
@@ -114,7 +138,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { accepted: true, transcriptFileId: $json.transcriptFileId, clientEmail: $json.clientEmail, executionId: $execution.id } }}",
+        "responseBody": "={{ { accepted: true, transcriptFileId: $json.transcriptFileId, clientEmail: $json.clientEmail, designProvider: $json.designProvider || null, executionId: $execution.id } }}",
         "options": {}
       }
     },
@@ -196,8 +220,12 @@
               "value": "=eq.{{ $json.transcriptFileId }}"
             },
             {
+              "name": "provider",
+              "value": "=eq.{{ $json.designProvider }}"
+            },
+            {
               "name": "select",
-              "value": "id,status,design_version_label"
+              "value": "id,status,design_version_label,provider"
             },
             {
               "name": "limit",
@@ -238,7 +266,7 @@
       "name": "Merge Dedupe State",
       "type": "n8n-nodes-base.code",
       "parameters": {
-        "jsCode": "const ctx = $('Prepare Client Context').first().json;\nconst rows = Array.isArray($input.first().json) ? $input.first().json : [];\nconst active = rows.find((r) => ['generating','rendering','awaiting_approval','approved','ready'].includes(r.status));\nif (active) {\n  return [{ json: { ...ctx, skip: true, reason: 'Transcript already processed as design ' + (active.design_version_label || active.id), existingDesignId: active.id } }];\n}\nreturn [{ json: { ...ctx, skip: false } }];"
+        "jsCode": "const ctx = $('Prepare Client Context').first().json;\nconst rows = Array.isArray($input.first().json) ? $input.first().json : [];\nconst provider = ctx.designProvider || 'anthropic';\nconst active = rows.find((r) =>\n  ['generating','rendering','awaiting_approval','approved','ready'].includes(r.status) &&\n  (!r.provider || r.provider === provider)\n);\nif (active && !ctx.regenerate && !ctx.approveExisting) {\n  return [{ json: {\n    ...ctx,\n    skip: true,\n    reason: 'Transcript already has ' + provider + ' design ' + (active.design_version_label || active.id),\n    existingDesignId: active.id,\n  }}];\n}\nreturn [{ json: { ...ctx, skip: false } }];"
       }
     },
     {
@@ -336,8 +364,9 @@
       "name": "Claude Website Design Generation",
       "type": "n8n-nodes-base.code",
       "parameters": {
-        "jsCode": "const ctx = items[0].json;\nconst apiKey = String($('Load Runtime Config').first().json.anthropicApiKey || '').trim();\nconst model = ctx.model || 'claude-sonnet-4-5';\nconst system = 'You are a professional website designer and UI/UX specialist. Generate a SINGLE self-contained HTML document with embedded CSS that visually prototypes the proposed website (header, nav, hero, sections, CTAs, footer). No external scripts or network assets. Do not invent factual business claims beyond the requirements JSON. Return ONLY the HTML document.';\nconst user = JSON.stringify({\n  task: 'Create lightweight visual website prototype HTML/CSS for PNG screenshotting',\n  requirements: ctx.requirements,\n  clientEmail: ctx.clientEmail,\n  assets: ctx.clientAssets,\n}, null, 2);\n\nlet html;\nlet liveAi = ctx.liveAi;\nif (!apiKey) {\n  const title = (ctx.requirements && ctx.requirements.business_name) || 'Website design concept';\n  html = '<!doctype html><html><head><meta charset=\"utf-8\"/><title>' + title + '</title><style>body{margin:0;font-family:Georgia,serif;background:#0b1220;color:#f8fafc}header{padding:56px 40px;background:linear-gradient(135deg,#0ea5e9,#0369a1)}h1{margin:0;font-size:48px}nav{display:flex;gap:16px;padding:16px 40px;background:#020617}nav span{opacity:.85}main{padding:40px;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}section{background:#111827;border-radius:16px;padding:24px}.cta{display:inline-block;margin-top:16px;padding:12px 20px;background:#fbbf24;color:#111;border-radius:999px;text-decoration:none;font-weight:700}footer{padding:32px 40px;opacity:.7}</style></head><body><nav><span>Home</span><span>Services</span><span>About</span><span>Contact</span></nav><header><h1>' + title + '</h1><p>Concept generated from meeting transcript (stub AI until Anthropic is configured).</p><a class=\"cta\" href=\"#\">Contact us</a></header><main><section><h2>Services</h2><p>Derived from meeting discussion.</p></section><section><h2>About</h2><p>No invented business facts.</p></section><section><h2>Contact</h2><p>Form placeholder.</p></section></main><footer>Design preview only — not production code.</footer></body></html>';\n  liveAi = false;\n} else {\n  const resp = await this.helpers.httpRequest({\n    method: 'POST',\n    url: 'https://api.anthropic.com/v1/messages',\n    headers: {\n      'content-type': 'application/json',\n      'x-api-key': apiKey,\n      'anthropic-version': '2023-06-01',\n    },\n    body: {\n      model,\n      max_tokens: 4000,\n      temperature: 0.4,\n      system,\n      messages: [{ role: 'user', content: user }],\n    },\n    json: true,\n  });\n  const text = (resp.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\\n');\n  html = text.replace(/^\\`\\`\\`html\\s*/i, '').replace(/\\`\\`\\`\\s*$/i, '').trim();\n  if (!/^<!doctype html>/i.test(html) && !/^<html/i.test(html)) {\n    html = '<!doctype html><html><head><meta charset=\"utf-8\"/></head><body>' + html + '</body></html>';\n  }\n  liveAi = true;\n}\nreturn [{ json: { ...ctx, prototypeHtml: html, liveAi } }];"
-      }
+        "jsCode": "const ctx = items[0].json;\nconst cfg = $('Load Runtime Config').first().json;\nconst provider = ctx.designProvider || 'anthropic';\nconst providerLabels = { anthropic: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' };\nconst providerLabel = providerLabels[provider] || provider;\n\nconst system = 'You are a professional website designer and UI/UX specialist. Generate a SINGLE self-contained HTML document with embedded CSS that visually prototypes the proposed website (header, nav, hero, sections, CTAs, footer). No external scripts or network assets. Do not invent factual business claims beyond the requirements JSON. Return ONLY the HTML document. Make the visual direction distinctive for this AI agent so reviewers can tell concepts apart.';\nconst userPayload = {\n  task: 'Create lightweight visual website prototype HTML/CSS for PNG screenshotting',\n  designAgent: providerLabel,\n  requirements: ctx.requirements,\n  clientEmail: ctx.clientEmail,\n  assets: ctx.clientAssets,\n};\nif (ctx.rejectionFeedback) userPayload.revisionNotes = ctx.rejectionFeedback;\nif (ctx.previousPrototypeHtml) {\n  userPayload.previousPrototypeHtml = String(ctx.previousPrototypeHtml).slice(0, 50000);\n  userPayload.task = 'Revise the previous prototype using rejection feedback; keep unchanged sections stable';\n}\nconst user = JSON.stringify(userPayload, null, 2);\n\nfunction stubHtml(title, agent) {\n  return '<!doctype html><html><head><meta charset=\"utf-8\"/><title>' + title + '</title><style>body{margin:0;font-family:Georgia,serif;background:#0b1220;color:#f8fafc}header{padding:56px 40px;background:linear-gradient(135deg,#0ea5e9,#0369a1)}h1{margin:0;font-size:48px}nav{display:flex;gap:16px;padding:16px 40px;background:#020617}nav span{opacity:.85}main{padding:40px;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}section{background:#111827;border-radius:16px;padding:24px}.cta{display:inline-block;margin-top:16px;padding:12px 20px;background:#fbbf24;color:#111;border-radius:999px;text-decoration:none;font-weight:700}footer{padding:32px 40px;opacity:.7}</style></head><body><nav><span>Home</span><span>Services</span><span>About</span><span>Contact</span></nav><header><h1>' + title + '</h1><p>Concept from ' + agent + ' (stub until API key is configured in n8n).</p><a class=\"cta\" href=\"#\">Contact us</a></header><main><section><h2>Services</h2><p>Derived from meeting discussion.</p></section><section><h2>About</h2><p>No invented business facts.</p></section><section><h2>Contact</h2><p>Form placeholder.</p></section></main><footer>Design preview only — not production code.</footer></body></html>';\n}\n\nfunction cleanHtml(text) {\n  let html = String(text || '').replace(/```html\\s*/i, '').replace(/```\\s*$/i, '').trim();\n  if (!/^<!doctype html>/i.test(html) && !/^<html/i.test(html)) {\n    html = '<!doctype html><html><head><meta charset=\"utf-8\"/></head><body>' + html + '</body></html>';\n  }\n  return html;\n}\n\nlet html;\nlet liveAi = false;\nlet model = ctx.anthropicModel || 'claude-sonnet-4-5';\nconst title = (ctx.requirements && ctx.requirements.business_name) || 'Website design concept';\n\ntry {\n  if (provider === 'openai') {\n    const apiKey = String(cfg.openaiApiKey || '').trim();\n    model = ctx.openaiModel || cfg.openaiModel || 'gpt-4.1';\n    if (!apiKey) {\n      html = stubHtml(title, providerLabel);\n    } else {\n      const resp = await this.helpers.httpRequest({\n        method: 'POST',\n        url: 'https://api.openai.com/v1/chat/completions',\n        headers: {\n          'content-type': 'application/json',\n          Authorization: 'Bearer ' + apiKey,\n        },\n        body: {\n          model,\n          temperature: 0.5,\n          messages: [\n            { role: 'system', content: system },\n            { role: 'user', content: user },\n          ],\n        },\n        json: true,\n      });\n      html = cleanHtml(resp.choices?.[0]?.message?.content || '');\n      liveAi = true;\n    }\n  } else if (provider === 'gemini') {\n    const apiKey = String(cfg.geminiApiKey || '').trim();\n    model = ctx.geminiModel || cfg.geminiModel || 'gemini-2.0-flash';\n    if (!apiKey) {\n      html = stubHtml(title, providerLabel);\n    } else {\n      const resp = await this.helpers.httpRequest({\n        method: 'POST',\n        url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey),\n        headers: { 'content-type': 'application/json' },\n        body: {\n          contents: [{ role: 'user', parts: [{ text: system + '\\n\\n' + user }] }],\n          generationConfig: { temperature: 0.5 },\n        },\n        json: true,\n      });\n      const text = (resp.candidates || [])\n        .flatMap((c) => (c.content && c.content.parts) || [])\n        .map((p) => p.text || '')\n        .join('\\n');\n      html = cleanHtml(text);\n      liveAi = true;\n    }\n  } else {\n    const apiKey = String(cfg.anthropicApiKey || '').trim();\n    model = ctx.anthropicModel || cfg.anthropicModel || 'claude-sonnet-4-5';\n    if (!apiKey) {\n      html = stubHtml(title, providerLabel);\n    } else {\n      const resp = await this.helpers.httpRequest({\n        method: 'POST',\n        url: 'https://api.anthropic.com/v1/messages',\n        headers: {\n          'content-type': 'application/json',\n          'x-api-key': apiKey,\n          'anthropic-version': '2023-06-01',\n        },\n        body: {\n          model,\n          max_tokens: 4000,\n          temperature: 0.4,\n          system,\n          messages: [{ role: 'user', content: user }],\n        },\n        json: true,\n      });\n      const text = (resp.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\\n');\n      html = cleanHtml(text);\n      liveAi = true;\n    }\n  }\n} catch (error) {\n  html = stubHtml(title, providerLabel);\n  liveAi = false;\n  ctx.designError = error instanceof Error ? error.message : String(error);\n}\n\nreturn [{ json: {\n  ...ctx,\n  designProvider: provider,\n  providerLabel,\n  model,\n  prototypeHtml: html,\n  liveAi,\n}}];"
+      },
+      "notes": "Generates HTML prototype via Claude, ChatGPT, or Gemini based on designProvider."
     },
     {
       "typeVersion": 2,
@@ -363,7 +392,7 @@
       "name": "Save Design To Drive",
       "type": "n8n-nodes-base.code",
       "parameters": {
-        "jsCode": "const ctx = items[0].json;\nconst supabaseUrl = String($('Load Runtime Config').first().json.supabaseUrl || ctx.supabaseUrl || '').replace(/\\/$/, '');\nconst supabaseKey = String($('Load Runtime Config').first().json.supabaseKey || '');\n\n// Determine next version label Design_V00N by listing existing folders\nlet versionNumber = 1;\ntry {\n  const listed = await this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n    method: 'GET',\n    url: 'https://www.googleapis.com/drive/v3/files',\n    qs: {\n      q: \"'\" + ctx.generationsFolderId + \"' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false\",\n      pageSize: 100,\n      fields: 'files(id,name)',\n      supportsAllDrives: true,\n      includeItemsFromAllDrives: true,\n    },\n    json: true,\n  });\n  const nums = (listed.files || []).map((f) => {\n    const m = String(f.name || '').match(/Design_V(\\d+)/i);\n    return m ? parseInt(m[1], 10) : 0;\n  });\n  versionNumber = (nums.length ? Math.max(...nums) : 0) + 1;\n} catch (e) {\n  versionNumber = 1;\n}\nconst label = 'Design_V' + String(versionNumber).padStart(3, '0');\n\nconst folder = await this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n  method: 'POST',\n  url: 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true',\n  body: {\n    name: label,\n    mimeType: 'application/vnd.google-apps.folder',\n    parents: [ctx.generationsFolderId],\n  },\n  json: true,\n});\n\nconst designFolderId = folder.id;\nconst spec = {\n  version: label,\n  version_number: versionNumber,\n  client_email: ctx.clientEmail,\n  meeting_id: ctx.meetingId,\n  project_id: ctx.projectId,\n  transcript_file_id: ctx.transcriptFileId,\n  transcript_file_name: ctx.transcriptFileName,\n  requirements: ctx.requirements,\n  render_mode: ctx.renderMode,\n  live_ai: ctx.liveAi,\n  generated_at: new Date().toISOString(),\n};\n\nasync function uploadMultipart(name, mimeType, content) {\n  const boundary = 'aiwp53_' + Date.now();\n  const meta = JSON.stringify({ name, parents: [designFolderId] });\n  const body =\n    '--' + boundary + '\\r\\n' +\n    'Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n' +\n    meta + '\\r\\n' +\n    '--' + boundary + '\\r\\n' +\n    'Content-Type: ' + mimeType + '\\r\\n\\r\\n' +\n    content + '\\r\\n' +\n    '--' + boundary + '--';\n  return this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n    method: 'POST',\n    url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',\n    headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },\n    body,\n    json: true,\n  });\n}\n\nconst htmlFile = await uploadMultipart.call(this, 'prototype.html', 'text/html', ctx.prototypeHtml);\nconst specFile = await uploadMultipart.call(this, 'design-specification.json', 'application/json', JSON.stringify(spec, null, 2));\n\nlet pngFileId = null;\nconst dataUrl = ctx.desktopPreviewDataUrl || '';\nconst b64 = dataUrl.includes('base64,') ? dataUrl.split('base64,')[1] : null;\nif (b64 && !dataUrl.startsWith('data:image/svg')) {\n  const binary = Buffer.from(b64, 'base64');\n  const boundary = 'aiwp53png_' + Date.now();\n  const meta = JSON.stringify({ name: 'website-design.png', parents: [designFolderId] });\n  // n8n may not support raw binary multipart easily in all runtimes; store PNG via media upload when Buffer exists\n  try {\n    const bodyBuf = Buffer.concat([\n      Buffer.from('--' + boundary + '\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n' + meta + '\\r\\n--' + boundary + '\\r\\nContent-Type: image/png\\r\\n\\r\\n', 'utf8'),\n      binary,\n      Buffer.from('\\r\\n--' + boundary + '--', 'utf8'),\n    ]);\n    const pngRes = await this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n      method: 'POST',\n      url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',\n      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },\n      body: bodyBuf,\n      json: true,\n    });\n    pngFileId = pngRes.id;\n  } catch (e) {\n    pngFileId = null;\n  }\n}\n\nif (supabaseUrl && supabaseKey && ctx.resolvedClientId) {\n  try {\n    await this.helpers.httpRequest({\n      method: 'POST',\n      url: supabaseUrl + '/rest/v1/files',\n      headers: {\n        apikey: supabaseKey,\n        Authorization: 'Bearer ' + supabaseKey,\n        Prefer: 'resolution=merge-duplicates,return=minimal',\n        'Content-Type': 'application/json',\n      },\n      qs: { on_conflict: 'drive_file_id' },\n      body: {\n        client_id: ctx.resolvedClientId,\n        meeting_id: ctx.meetingId,\n        drive_file_id: designFolderId,\n        drive_folder_id: ctx.generationsFolderId,\n        file_name: label,\n        mime_type: 'application/vnd.google-apps.folder',\n        category: 'website_generation',\n      },\n      json: true,\n    });\n  } catch (e) {}\n}\n\nreturn [{ json: {\n  ...ctx,\n  designVersionLabel: label,\n  versionNumber,\n  driveDesignFolderId: designFolderId,\n  driveHtmlFileId: htmlFile.id,\n  driveSpecFileId: specFile.id,\n  drivePngFileId: pngFileId,\n  designSpec: spec,\n  title: (ctx.requirements && ctx.requirements.business_name) || 'Website design concept',\n  summary: (ctx.requirements && ctx.requirements.website_purpose) || 'Design concept from meeting transcript',\n}}];"
+        "jsCode": "const ctx = items[0].json;\nconst supabaseUrl = String($('Load Runtime Config').first().json.supabaseUrl || ctx.supabaseUrl || '').replace(/\\/$/, '');\nconst supabaseKey = String($('Load Runtime Config').first().json.supabaseKey || '');\nconst provider = ctx.designProvider || 'anthropic';\nconst providerLabel = ctx.providerLabel || ({ anthropic: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' }[provider] || provider);\nconst providerSlug = providerLabel.replace(/[^A-Za-z0-9]+/g, '');\n\nlet versionNumber = 1;\ntry {\n  const listed = await this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n    method: 'GET',\n    url: 'https://www.googleapis.com/drive/v3/files',\n    qs: {\n      q: \"'\" + ctx.generationsFolderId + \"' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false\",\n      pageSize: 100,\n      fields: 'files(id,name)',\n      supportsAllDrives: true,\n      includeItemsFromAllDrives: true,\n    },\n    json: true,\n  });\n  const nums = (listed.files || []).map((f) => {\n    const m = String(f.name || '').match(/Design_V(\\d+)/i);\n    return m ? parseInt(m[1], 10) : 0;\n  });\n  versionNumber = (nums.length ? Math.max(...nums) : 0) + 1;\n} catch (e) {\n  versionNumber = 1;\n}\nconst label = 'Design_V' + String(versionNumber).padStart(3, '0') + '_' + providerSlug;\n\nconst folder = await this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n  method: 'POST',\n  url: 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true',\n  body: {\n    name: label,\n    mimeType: 'application/vnd.google-apps.folder',\n    parents: [ctx.generationsFolderId],\n  },\n  json: true,\n});\n\nconst designFolderId = folder.id;\nconst spec = {\n  version: label,\n  version_number: versionNumber,\n  provider,\n  provider_label: providerLabel,\n  model: ctx.model || null,\n  client_email: ctx.clientEmail,\n  meeting_id: ctx.meetingId,\n  project_id: ctx.projectId,\n  transcript_file_id: ctx.transcriptFileId,\n  transcript_file_name: ctx.transcriptFileName,\n  requirements: ctx.requirements,\n  render_mode: ctx.renderMode,\n  live_ai: ctx.liveAi,\n  generated_at: new Date().toISOString(),\n};\n\nasync function uploadMultipart(name, mimeType, content) {\n  const boundary = 'aiwp53_' + Date.now();\n  const meta = JSON.stringify({ name, parents: [designFolderId] });\n  const body =\n    '--' + boundary + '\\r\\n' +\n    'Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n' +\n    meta + '\\r\\n' +\n    '--' + boundary + '\\r\\n' +\n    'Content-Type: ' + mimeType + '\\r\\n\\r\\n' +\n    content + '\\r\\n' +\n    '--' + boundary + '--';\n  return this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n    method: 'POST',\n    url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',\n    headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },\n    body,\n    json: true,\n  });\n}\n\nconst htmlFile = await uploadMultipart.call(this, 'prototype.html', 'text/html', ctx.prototypeHtml);\nconst specFile = await uploadMultipart.call(this, 'design-specification.json', 'application/json', JSON.stringify(spec, null, 2));\n\nlet pngFileId = null;\nconst dataUrl = ctx.desktopPreviewDataUrl || '';\nconst b64 = dataUrl.includes('base64,') ? dataUrl.split('base64,')[1] : null;\nif (b64 && !dataUrl.startsWith('data:image/svg')) {\n  const binary = Buffer.from(b64, 'base64');\n  const boundary = 'aiwp53png_' + Date.now();\n  const meta = JSON.stringify({ name: 'website-design.png', parents: [designFolderId] });\n  try {\n    const bodyBuf = Buffer.concat([\n      Buffer.from('--' + boundary + '\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n' + meta + '\\r\\n--' + boundary + '\\r\\nContent-Type: image/png\\r\\n\\r\\n', 'utf8'),\n      binary,\n      Buffer.from('\\r\\n--' + boundary + '--', 'utf8'),\n    ]);\n    const pngRes = await this.helpers.httpRequestWithAuthentication.call(this, 'googleDriveOAuth2Api', {\n      method: 'POST',\n      url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',\n      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },\n      body: bodyBuf,\n      json: true,\n    });\n    pngFileId = pngRes.id;\n  } catch (e) {\n    pngFileId = null;\n  }\n}\n\nif (supabaseUrl && supabaseKey && ctx.resolvedClientId) {\n  try {\n    await this.helpers.httpRequest({\n      method: 'POST',\n      url: supabaseUrl + '/rest/v1/files',\n      headers: {\n        apikey: supabaseKey,\n        Authorization: 'Bearer ' + supabaseKey,\n        Prefer: 'resolution=merge-duplicates,return=minimal',\n        'Content-Type': 'application/json',\n      },\n      qs: { on_conflict: 'drive_file_id' },\n      body: {\n        client_id: ctx.resolvedClientId,\n        meeting_id: ctx.meetingId,\n        drive_file_id: designFolderId,\n        drive_folder_id: ctx.generationsFolderId,\n        file_name: label,\n        mime_type: 'application/vnd.google-apps.folder',\n        category: 'website_generation',\n      },\n      json: true,\n    });\n  } catch (e) {}\n}\n\nreturn [{ json: {\n  ...ctx,\n  designVersionLabel: label,\n  versionNumber,\n  driveDesignFolderId: designFolderId,\n  driveHtmlFileId: htmlFile.id,\n  driveSpecFileId: specFile.id,\n  drivePngFileId: pngFileId,\n  designSpec: spec,\n  title: (ctx.requirements && ctx.requirements.business_name) || ('Website design concept · ' + providerLabel),\n  summary: (ctx.requirements && ctx.requirements.website_purpose) || ('Design concept from ' + providerLabel),\n}}];"
       },
       "credentials": {
         "googleDriveOAuth2Api": {
@@ -395,7 +424,7 @@
       "name": "Build Dashboard Callback",
       "type": "n8n-nodes-base.code",
       "parameters": {
-        "jsCode": "const ctx = items[0].json;\nconst resumeUrl = ctx.resumeUrl || null;\nfunction uuidv4() {\n  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();\n  const bytes = new Uint8Array(16);\n  for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);\n  bytes[6] = (bytes[6] & 0x0f) | 0x40;\n  bytes[8] = (bytes[8] & 0x3f) | 0x80;\n  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');\n  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);\n}\nconst eventId = uuidv4();\nconst timestamp = new Date().toISOString();\nconst contentHash = [\n  ctx.transcriptFileId,\n  ctx.designVersionLabel,\n  String((ctx.prototypeHtml || '').length),\n].join(':');\n\nreturn [{ json: {\n  event_id: eventId,\n  event_type: 'design.concept.from_client_drive_transcript',\n  schema_version: '1.0.0',\n  // Resolve client in the dashboard by email — AIWP 52 client IDs may be a different Supabase project.\n  client_id: null,\n  project_id: null,\n  correlation_id: eventId,\n  idempotency_key: 'aiwp53:' + ctx.transcriptFileId + ':' + ctx.designVersionLabel,\n  timestamp,\n  status: 'succeeded',\n  n8n_execution_id: String($execution.id || ''),\n  result: {\n    design_concept_id: ctx.dashboardConceptId || null,\n    create_if_missing: true,\n    meeting_id: ctx.meetingId,\n    project_id: ctx.projectId,\n    client_email: ctx.clientEmail,\n    drive_client_folder_id: ctx.clientFolderId,\n    drive_transcript_file_id: ctx.transcriptFileId,\n    drive_transcript_file_name: ctx.transcriptFileName,\n    drive_generation_folder_id: ctx.generationsFolderId,\n    drive_design_folder_id: ctx.driveDesignFolderId,\n    drive_png_file_id: ctx.drivePngFileId,\n    design_version_label: ctx.designVersionLabel,\n    version_number: ctx.versionNumber,\n    title: ctx.title,\n    summary: ctx.summary,\n    prototype_html: ctx.prototypeHtml,\n    desktop_preview_data_url: ctx.desktopPreviewDataUrl,\n    mobile_preview_data_url: ctx.mobilePreviewDataUrl,\n    render_mode: ctx.renderMode,\n    live_ai: ctx.liveAi,\n    model: ctx.model,\n    content_hash: contentHash,\n    design_spec: ctx.designSpec,\n    n8n_resume_url: resumeUrl,\n    workflow_status: 'awaiting_approval',\n    approval_status: 'pending',\n  },\n}}];"
+        "jsCode": "const ctx = items[0].json;\nconst resumeUrl = ctx.resumeUrl || null;\nfunction uuidv4() {\n  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();\n  const bytes = new Uint8Array(16);\n  for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);\n  bytes[6] = (bytes[6] & 0x0f) | 0x40;\n  bytes[8] = (bytes[8] & 0x3f) | 0x80;\n  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');\n  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);\n}\nconst eventId = uuidv4();\nconst timestamp = new Date().toISOString();\nconst provider = ctx.designProvider || 'anthropic';\nconst providerLabel = ctx.providerLabel || provider;\nconst contentHash = [\n  ctx.transcriptFileId,\n  ctx.designVersionLabel,\n  provider,\n  String((ctx.prototypeHtml || '').length),\n].join(':');\n\nreturn [{ json: {\n  event_id: eventId,\n  event_type: 'design.concept.from_client_drive_transcript',\n  schema_version: '1.0.0',\n  client_id: null,\n  project_id: null,\n  correlation_id: eventId,\n  idempotency_key: 'aiwp53:' + ctx.transcriptFileId + ':' + provider + ':' + ctx.designVersionLabel,\n  timestamp,\n  status: 'succeeded',\n  n8n_execution_id: String($execution.id || ''),\n  result: {\n    design_concept_id: ctx.dashboardConceptId || null,\n    create_if_missing: true,\n    force_new_version: true,\n    meeting_id: ctx.meetingId,\n    project_id: ctx.projectId,\n    client_email: ctx.clientEmail,\n    drive_client_folder_id: ctx.clientFolderId,\n    drive_transcript_file_id: ctx.transcriptFileId,\n    drive_transcript_file_name: ctx.transcriptFileName,\n    drive_generation_folder_id: ctx.generationsFolderId,\n    drive_design_folder_id: ctx.driveDesignFolderId,\n    drive_png_file_id: ctx.drivePngFileId,\n    design_version_label: ctx.designVersionLabel,\n    version_number: ctx.versionNumber,\n    title: ctx.title,\n    summary: ctx.summary,\n    prototype_html: ctx.prototypeHtml,\n    desktop_preview_data_url: ctx.desktopPreviewDataUrl,\n    mobile_preview_data_url: ctx.mobilePreviewDataUrl,\n    render_mode: ctx.renderMode,\n    live_ai: ctx.liveAi,\n    model: ctx.model,\n    provider,\n    design_provider: provider,\n    design_provider_label: providerLabel,\n    content_hash: contentHash,\n    design_spec: ctx.designSpec,\n    n8n_resume_url: resumeUrl,\n    workflow_status: 'awaiting_approval',\n    approval_status: 'pending',\n    parent_concept_id: ctx.previousConceptId || null,\n    rejection_feedback: ctx.rejectionFeedback || null,\n  },\n}}];"
       }
     },
     {
@@ -465,9 +494,54 @@
       "name": "Setup Note",
       "type": "n8n-nodes-base.stickyNote",
       "parameters": {
-        "content": "## AIWP 53 — Transcript → Website Design (Phase 1)\\n\\n1. Import this workflow and activate it\\n2. Attach Google Drive OAuth on Drive nodes\\n3. Paste HMAC secret into Sign Callback\\n4. Set env/vars: SUPABASE_*, APP_BASE_URL, ANTHROPIC_API_KEY, RENDER_SERVICE_URL\\n5. Add HTTP Request at end of AIWP 52 → this webhook\\n6. Phase 1 stops at Wait for Approval",
+        "content": "## AIWP 53 — Transcript → Website Design (parallel agents)\\n\\n1. Import/activate this workflow\\n2. Attach Google Drive OAuth\\n3. Paste HMAC secret into Sign Callback\\n4. Set env/vars: SUPABASE_*, APP_BASE_URL, ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, RENDER_SERVICE_*\\n5. First webhook (no designProvider) fans out to Claude + ChatGPT + Gemini\\n6. Design Review: maximize/download each; Approve one (siblings superseded)",
         "height": 420,
         "width": 360
+      }
+    },
+    {
+      "typeVersion": 2,
+      "position": [
+        600,
+        300
+      ],
+      "id": "w53-fanout-providers",
+      "name": "Fan Out Three Providers",
+      "type": "n8n-nodes-base.code",
+      "parameters": {
+        "jsCode": "const ctx = items[0].json;\nconst cfg = $('Load Runtime Config').first().json;\nconst providers = ['anthropic', 'openai', 'gemini'];\nconst providerLabels = { anthropic: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' };\n\n// Single-provider runs: explicit provider, regenerate, or approve/package.\nif (ctx.designProvider || ctx.skipParallelFanout || ctx.approveExisting || ctx.regenerate) {\n  const designProvider = ctx.designProvider || 'anthropic';\n  return [{ json: {\n    ...ctx,\n    designProvider,\n    providerLabel: providerLabels[designProvider] || designProvider,\n    skip: false,\n    parallelFanoutParent: false,\n  }}];\n}\n\nconst base = String(cfg.n8nBaseUrl || '').replace(/\\/$/, '');\nif (!base) {\n  throw new Error('n8nBaseUrl missing — cannot fan out Claude/ChatGPT/Gemini design runs');\n}\n\nconst body = ctx.rawTriggerBody && typeof ctx.rawTriggerBody === 'object' ? ctx.rawTriggerBody : {};\nconst shared = {\n  ...body,\n  clientEmail: ctx.clientEmail,\n  clientFolderId: ctx.clientFolderId,\n  transcriptFileId: ctx.transcriptFileId,\n  transcriptFileName: ctx.transcriptFileName,\n  meetingId: ctx.meetingId,\n  projectId: ctx.projectId,\n  clientId: ctx.clientId,\n  generationsFolderId: ctx.generationsFolderId,\n  brandFolderId: ctx.brandFolderId,\n  logosFolderId: ctx.logosFolderId,\n  imagesFolderId: ctx.imagesFolderId,\n  contentFolderId: ctx.contentFolderId,\n  testimonialsFolderId: ctx.testimonialsFolderId,\n  skipParallelFanout: true,\n};\n\nconst results = [];\nfor (const designProvider of providers) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'POST',\n      url: base + '/webhook/aiwp/transcript-to-website-design',\n      headers: {\n        'content-type': 'application/json',\n        'ngrok-skip-browser-warning': 'true',\n      },\n      body: { ...shared, designProvider },\n      json: true,\n    });\n    results.push({ designProvider, ok: true, response: res });\n  } catch (error) {\n    results.push({\n      designProvider,\n      ok: false,\n      error: error instanceof Error ? error.message : String(error),\n    });\n  }\n}\n\nreturn [{ json: {\n  ...ctx,\n  skip: true,\n  parallelFanoutParent: true,\n  fanoutResults: results,\n  reason: 'Fanned out to Claude, ChatGPT, and Gemini',\n}}];"
+      }
+    },
+    {
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ],
+      "id": "w53-fanout-if",
+      "name": "Should Continue After Fanout?",
+      "type": "n8n-nodes-base.if",
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "continue-child",
+              "leftValue": "={{ $json.skip }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     }
   ],
@@ -503,7 +577,7 @@
             "index": 0
           },
           {
-            "node": "Identify Client",
+            "node": "Fan Out Three Providers",
             "type": "main",
             "index": 0
           }
@@ -686,6 +760,30 @@
           }
         ]
       ]
+    },
+    "Fan Out Three Providers": {
+      "main": [
+        [
+          {
+            "node": "Should Continue After Fanout?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Continue After Fanout?": {
+      "main": [
+        [
+          {
+            "node": "Identify Client",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
     }
-  }
+  },
+  "active": false
 }

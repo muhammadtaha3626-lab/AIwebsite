@@ -71,15 +71,9 @@ export async function POST(request: Request, { params }: Params) {
       notice:
         body.decision === "approved"
           ? result.resumedWait || result.packagingTriggered
-            ? "Design approved. AIWP 53 is generating WordPress-ready HTML/CSS/JS now — refresh in a moment for downloads."
-            : "Design approved in the dashboard. WordPress packaging did not start — check n8n AIWP 53 logs or retry approval."
-          : result.regenerating
-            ? result.resumedWait
-              ? `Design rejected. Creating one new version with ${result.nextProviderLabel} — refresh when it appears for accept/reject.`
-              : `Design rejected. Wait resume missed; started one regenerate run with ${result.nextProviderLabel}…`
-            : result.nextProviderLabel
-              ? `Design rejected. Next agent should be ${result.nextProviderLabel}, but regenerate did not start — check the waiting AIWP 53 execution.`
-              : "Design concept rejected. Feedback saved; prior version kept.",
+            ? "Design approved. Other agent concepts for this meeting were superseded. AIWP 53 is packaging WordPress HTML/CSS/JS — refresh shortly."
+            : "Design approved. Other agent concepts were superseded. WordPress packaging did not start — check n8n AIWP 53 logs or retry approval."
+          : "Design rejected. Feedback saved. Other Claude / ChatGPT / Gemini concepts remain available to review.",
     });
   } catch (error) {
     return jsonError(error);

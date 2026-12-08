@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Structural validation for ALL importable n8n workflow JSON files (00–53).
+ * Structural validation for ALL importable n8n workflow JSON files (00–54).
  * Does not claim runtime import success — that requires a live n8n instance.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const workflowsDir = path.join(root, "n8n/workflows");
 
-const expected = Array.from({ length: 54 }, (_, i) => {
+const expected = Array.from({ length: 55 }, (_, i) => {
   const n = String(i).padStart(2, "0");
   const names = {
     "00": "00-error-handler.json",
@@ -142,10 +142,13 @@ for (const file of files) {
   }
 
   const blob = JSON.stringify(json).toLowerCase();
+  // Header names like Supabase "apikey" are not secrets; flag real key material only.
   const hasCredsEmbedded =
-    blob.includes('"apikey"') ||
-    /sk-[a-z0-9]{10,}/i.test(blob) ||
-    blob.includes("begin private key");
+    /sk-[a-z0-9]{20,}/i.test(blob) ||
+    /begin private key/.test(blob) ||
+    /"value"\s*:\s*"(sk-|eyj|ghp_|xox[baprs]-)[^"]{8,}"/i.test(
+      JSON.stringify(json),
+    );
   if (hasCredsEmbedded) {
     fail(`secrets:${file}`, "Possible embedded secret detected");
   } else {
@@ -162,10 +165,10 @@ pass("files-present", `${files.length} workflow JSON files`);
 if (files.length !== expected.length) {
   fail(
     "count",
-    `Expected ${expected.length} workflows (00–53), found ${files.length}`,
+    `Expected ${expected.length} workflows (00–54), found ${files.length}`,
   );
 } else {
-  pass("count", `${expected.length} workflows (00–53) present`);
+  pass("count", `${expected.length} workflows (00–54) present`);
 }
 
 const failed = report.checks.some((c) => c.status === "failed");

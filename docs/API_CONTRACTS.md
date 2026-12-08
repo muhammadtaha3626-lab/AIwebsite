@@ -154,7 +154,7 @@ Agency: optional `clientId` filter. Portal: scoped to membership client. Returns
 
 ### `POST /api/v1/design-concepts/:conceptId/decide`
 Body: `{ decision: "approved"|"rejected", contentHash, feedback? }`.  
-Only `ready` concepts; hash must match; reject requires feedback. Approving locks the concept — does **not** publish WordPress.
+Only `ready` / `awaiting_approval` concepts; hash must match. **Approve** locks the selected concept, supersedes sibling Claude/ChatGPT/Gemini concepts for the same transcript/meeting, and may trigger WordPress packaging — does **not** publish WordPress. **Reject** records feedback only (no auto next-provider regenerate; other parallel concepts remain selectable).
 
 ### `POST /api/v1/meetings/:meetingId/fetch-notes-design`
 Agency only. Google Meet + assigned client required. Enqueues **one** n8n workflow `53` (Drive folder `Google Meet` notes → design concept → Design Review). Does not require paid Meet transcripts.

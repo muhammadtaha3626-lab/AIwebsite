@@ -1,70 +1,64 @@
 # Progress
 
 **Project:** AI-Powered Website Production Platform  
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-09
 
 ---
 
 ## Current phase
 
-**Portal/admin nav trim + Design Review UX** — portal sidebar kept to Overview / Assets / Design Review; agency sidebar already trimmed; Design Review has fullscreen + PDF/PNG share + AI agent callout + theme-aware chrome. Prior: client signup verification (ADR-015); Meet notes → design (ADR-044 / `53`).
+**ADR-045 — Parallel Design Review (Claude + ChatGPT + Gemini)** — transcript design workflow fans out three agent concepts; Design Review maximize/download/approve one; siblings superseded on approve. Prior: Design Review loader UX; portal/admin nav trim; Meet notes → design (ADR-044 / `53`).
 
 ---
 
 ## Completed features (this slice)
 
-- ADR-044 + phase doc for notes-based path
-- One n8n workflow `53-meet-notes-design-concept` (schedule + webhook + Drive notes + design callback)
-- App: `enqueueDesignConceptFromMeetNotes`, `POST .../fetch-notes-design`
-- Meetings UI: **Fetch notes & design** for Google Meet
-- Auto-poller: Google Meet rows use notes→design (Zoom still transcript path)
-- Stopped enqueuing design concepts from paid transcript ingest
-- Migration allows `source=google_meet_notes`
+- n8n `54` fan-out to Anthropic / OpenAI / Gemini design runs (one webhook → three child executions)
+- Multi-provider HTML prototype generation in n8n (keys via env; stub when missing)
+- App callback creates distinct concepts per `(transcript, provider)`
+- Approve supersedes sibling concepts; reject no longer auto-rotates providers
+- Design Review copy + loader; migration for unique index per provider
+- ADR-045 recorded
 
 ## Files created
 
-- `docs/phases/MEET_NOTES_DESIGN_CONCEPT.md`
-- `supabase/migrations/20261201020000_design_concepts_meet_notes.sql`
-- `n8n/workflows/53-meet-notes-design-concept.json`
-- `n8n/scripts/generate-meet-notes-design-workflow.mjs`
-- `src/app/api/v1/meetings/[meetingId]/fetch-notes-design/route.ts`
+- `n8n/scripts/patch-parallel-design-providers.mjs`
+- `supabase/migrations/20261209040000_design_concepts_parallel_providers.sql`
 
 ## Files modified
 
-- `docs/{PROGRESS,DECISIONS,N8N_WORKFLOWS,API_CONTRACTS}.md`
+- `n8n/workflows/54-transcript-to-website-design.json`
 - `src/services/design/designConceptService.ts`
-- `src/services/transcripts/{meetingService,autoFetchService}.ts`
-- `src/features/meetings/MeetingsManagerView.tsx`
-- `src/lib/n8n/config.ts`, `src/types/database.ts`
-- `src/services/n8n/n8nIntegrationService.ts`
+- `src/features/design/DesignReviewView.tsx`
+- `src/app/api/v1/design-concepts/[conceptId]/decide/route.ts`
 - `scripts/validate-n8n-workflows.mjs`
+- `docs/{PROGRESS,DECISIONS,N8N_WORKFLOWS,API_CONTRACTS}.md`
 
 ## Tests executed
 
 - `npm run n8n:validate`
-- `npx vitest run src/services/design/designConceptService.test.ts`
 - `npx tsc --noEmit`
+- `npx vitest run src/services/design/designConceptService.test.ts src/lib/design/providerRotation.test.ts`
 
 ## Test results
 
-- n8n validate — pass (00–53)
-- designConceptService tests — pass
-- tsc — pass (exit 0)
+- n8n validate — pass (00–54)
+- tsc — pass
+- designConceptService + providerRotation tests — pass
 
 ## Remaining issues
 
-- Apply migrations `20261201010000` + `20261201020000` on Supabase
-- Import **`53`** only for this MVP; paste HMAC + `AIWP_CRON_SECRET`; bind Drive OAuth
-- Ensure Meet notes actually land in Drive folder named exactly `Google Meet`
-- Claude still stub until Anthropic wired in Assemble node
-- Yes still does not publish websites
+- Apply migration `20261209040000` on Supabase
+- Re-import/activate updated `54` in live n8n
+- Set `OPENAI_API_KEY` + `GEMINI_API_KEY` (+ existing Anthropic) in n8n
+- Ensure `n8nBaseUrl` / `WEBHOOK_URL` is set so fan-out can call itself
+- Meet-notes workflow `53` still single-provider (transcript path is the parallel slice)
 
 ## Required credentials
 
-- Google Drive OAuth (folder + Doc export)
-- `N8N_WEBHOOK_HMAC_SECRET` + `AIWP_CRON_SECRET`
-- Anthropic later for live Claude
+- Anthropic + OpenAI + Gemini API keys in n8n
+- Google Drive OAuth; HMAC; renderer optional
 
 ## Next
 
-Import/activate `53`, run one Meet with notes → **Fetch notes & design** → open **Design Review**. Explain later product steps when ready.
+Import patched `54`, apply migration, run one transcript → confirm three Design Review rows → approve one.

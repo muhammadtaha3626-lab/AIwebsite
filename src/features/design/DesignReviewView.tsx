@@ -227,14 +227,12 @@ export function DesignReviewView({ mode }: Props) {
       setNotice(
         body.notice ??
           (decision === "approved"
-            ? "Design marked approved."
-            : body.regenerating
-              ? `Design rejected. Regenerating with ${body.nextProviderLabel || "next agent"}…`
-              : "Design marked rejected."),
+            ? "Design marked approved. Other agent concepts for this meeting were superseded."
+            : "Design marked rejected. Other Claude / ChatGPT / Gemini concepts stay available to review."),
       );
       setRejectOpen(false);
       setApproveOpen(false);
-      if (decision === "approved" || body.regenerating) {
+      if (decision === "approved") {
         for (const delay of [8000, 20000, 45000]) {
           window.setTimeout(() => {
             void load({ quiet: true }).catch(() => undefined);
@@ -389,8 +387,8 @@ export function DesignReviewView({ mode }: Props) {
         title="Design Review"
         description={
           mode === "portal"
-            ? "Review the website design concept from your meeting. Approve or reject, and download a PNG/PDF to share for sign-off."
-            : "Review AI design concepts, expand to full screen, and download PNG or PDF to send clients for approval."
+            ? "Compare Claude, ChatGPT, and Gemini concepts from your meeting. Expand, download PNG/PDF, then approve the one you want."
+            : "Each run creates Claude, ChatGPT, and Gemini concepts. Expand, download PNG/PDF, then approve the selected design."
         }
       />
 
@@ -417,7 +415,7 @@ export function DesignReviewView({ mode }: Props) {
       ) : !loadError && !items.length ? (
         <EmptyState
           title="No design concepts yet"
-          description="When a meeting notes workflow finishes, the design preview appears here for review and client sharing."
+          description="When the transcript design workflow finishes, Claude, ChatGPT, and Gemini previews appear here for review and client sharing."
         />
       ) : items.length ? (
         <Box
@@ -950,7 +948,7 @@ export function DesignReviewView({ mode }: Props) {
             multiline
             minRows={3}
             margin="dense"
-            label="Optional notes for regeneration"
+            label="Optional notes (kept on this concept)"
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
           />

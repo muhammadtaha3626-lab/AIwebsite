@@ -164,6 +164,11 @@
 - **Status:** Accepted (implementation in progress)
 - **Pending live verification:** Drive folder access; notes Doc present after meeting; Anthropic; optional `/render-html`.
 
+### ADR-045 — Parallel Design Review agents (Claude + ChatGPT + Gemini)
+- **Decision:** Transcript → website design (`54` / AIWP 53) fans out **three** design concepts in parallel (Anthropic Claude, OpenAI ChatGPT, Google Gemini) for the same Drive transcript. Design Review already supports maximize / PNG / PDF / approve per concept. **Approving one** packages that concept and **supersedes** sibling ready/awaiting concepts for the same transcript/meeting. **Rejecting one** records feedback only and does **not** auto-rotate to the next provider (siblings remain selectable). AI calls stay in n8n only; keys via n8n env/credential manager (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). Unique active row is `(drive_transcript_file_id, provider)`.
+- **Status:** Accepted
+- **Pending live verification:** Re-import `54`; apply migration `20261209040000`; OpenAI + Gemini keys in n8n; one transcript produces three Design Review rows.
+
 ### ADR-012 — n8n hosting
 - **Decision:** Self-hosted n8n with Docker for development and recommended production. Persistent storage and secure configuration. Importable workflow JSON. Credential manager for external API keys.
 - **Status:** Accepted
