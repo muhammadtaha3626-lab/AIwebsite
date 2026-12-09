@@ -7,11 +7,12 @@ import {
   assertFreshTimestamp,
   verifySignature,
 } from "@/lib/n8n/signing";
+import { htmlToElementor } from "@/lib/wordpress/htmlToElementor";
 
 /**
- * n8n → local WordPress inject.
- * Applies approved HTML via AIWP Elementor endpoint so the live layout stays
- * faithful and "Edit with Elementor" can change sections without breaking design.
+ * n8n → WordPress inject.
+ * Prefers AIWP Elementor endpoint; falls back to writing Elementor meta via
+ * wp/v2/pages so "Edit with Elementor" works without breaking iframe publish.
  */
 const bodySchema = z.object({
   title: z.string().min(1).max(200),
@@ -45,8 +46,6 @@ function verifyInbound(rawBody: string, request: Request): void {
     throw new AppError("UNAUTHORIZED", "Missing signature or timestamp.");
   }
   assertFreshTimestamp(timestamp);
-  // n8n httpRequest sometimes re-serializes a JSON string body (spacing/key
-  // order). Accept the exact raw body first, then a canonical re-stringify.
   const candidates = [rawBody];
   try {
     candidates.push(JSON.stringify(JSON.parse(rawBody)));
@@ -68,6 +67,71 @@ function ensureFullDocument(html: string, pageTitle: string): string {
   }
   if (/<html[\s>]/i.test(raw)) return raw;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${pageTitle.replace(/</g, "")}</title></head><body>${raw}</body></html>`;
+}
+
+async function applyViaElementorMeta(input: {
+  baseUrl: string;
+  auth: string;
+  title: string;
+  prototypeHtml: string;
+  pageId: number;
+  slug: string;
+  status: string;
+  template?: string;
+}): Promise<Record<string, unknown>> {
+  const converted = htmlToElementor(input.prototypeHtml, input.title);
+  const payload: Record<string, unknown> = {
+    title: input.title,
+    status: input.status,
+    content: "",
+    meta: {
+      _elementor_edit_mode: "builder",
+      _elementor_template_type: "wp-page",
+      _elementor_data: JSON.stringify(converted.elements),
+      _elementor_page_settings: {},
+    },
+  };
+  if (input.slug) payload.slug = input.slug;
+  if (input.template) payload.template = input.template;
+
+  const url =
+    input.pageId > 0
+      ? `${input.baseUrl}/wp-json/wp/v2/pages/${input.pageId}`
+      : `${input.baseUrl}/wp-json/wp/v2/pages`;
+
+  const wpRes = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: input.auth,
+      "content-type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  const text = await wpRes.text();
+  let page: Record<string, unknown> = {};
+  try {
+    page = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    page = { raw: text.slice(0, 500) };
+  }
+  if (!wpRes.ok || !page.id) {
+    throw new AppError(
+      "INTERNAL",
+      `WordPress Elementor meta apply HTTP ${wpRes.status}: ${text.slice(0, 400)}`,
+      { status: 502 },
+    );
+  }
+  const id = Number(page.id);
+  return {
+    ok: true,
+    pageId: id,
+    link: page.link,
+    editLink: `${input.baseUrl}/wp-admin/post.php?post=${id}&action=edit`,
+    elementorEdit: `${input.baseUrl}/wp-admin/post.php?post=${id}&action=elementor`,
+    mode: converted.mode,
+    sections: converted.sections,
+  };
 }
 
 export async function POST(request: Request) {
@@ -114,7 +178,6 @@ export async function POST(request: Request) {
       title,
     );
 
-    // Never hardcode page 7 — update by id/slug or create a new Elementor canvas page.
     const pageIdRaw = parsed.pageId ? Number(parsed.pageId) : 0;
     const pageId =
       pageIdRaw && Number.isFinite(pageIdRaw) && pageIdRaw > 0 ? pageIdRaw : 0;
@@ -124,11 +187,13 @@ export async function POST(request: Request) {
       .replace(/[^a-z0-9-]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 120);
+    const status = parsed.status || "publish";
+    const auth = basicAuthHeader(username, appPassword);
 
     const wpRes = await fetch(`${baseUrl}/wp-json/aiwp/v1/apply-elementor-design`, {
       method: "POST",
       headers: {
-        Authorization: basicAuthHeader(username, appPassword),
+        Authorization: auth,
         "content-type": "application/json",
         Accept: "application/json",
       },
@@ -137,6 +202,8 @@ export async function POST(request: Request) {
         slug: slug || undefined,
         title,
         prototypeHtml,
+        status,
+        template: parsed.template,
       }),
     });
 
@@ -148,25 +215,46 @@ export async function POST(request: Request) {
       page = { raw: text.slice(0, 500) };
     }
 
-    if (!wpRes.ok || !page.ok) {
-      throw new AppError(
-        "INTERNAL",
-        `WordPress Elementor apply HTTP ${wpRes.status}: ${text.slice(0, 400)}`,
-        { status: 502 },
-      );
+    if (wpRes.ok && page.ok) {
+      return jsonOk({
+        ok: true,
+        pageId: page.pageId,
+        link: page.link,
+        editLink: page.editLink,
+        elementorEdit: page.elementorEdit,
+        status,
+        baseUrl,
+        mode: page.mode || "elementor-section-html-widgets",
+        sections: page.sections,
+      });
     }
 
-    return jsonOk({
-      ok: true,
-      pageId: page.pageId,
-      link: page.link,
-      editLink: page.editLink,
-      elementorEdit: page.elementorEdit,
-      status: parsed.status || "publish",
-      baseUrl,
-      mode: page.mode || "elementor-section-html-widgets",
-      sections: page.sections,
-    });
+    // Fallback: Elementor Free exposes _elementor_* meta on wp/v2/pages.
+    // Keeps inject working when the AIWP WP plugin/snippet route is absent.
+    if (wpRes.status === 404 || wpRes.status === 503) {
+      const applied = await applyViaElementorMeta({
+        baseUrl,
+        auth,
+        title,
+        prototypeHtml,
+        pageId,
+        slug,
+        status,
+        template: parsed.template,
+      });
+      return jsonOk({
+        ...applied,
+        status,
+        baseUrl,
+        via: "elementor-meta-fallback",
+      });
+    }
+
+    throw new AppError(
+      "INTERNAL",
+      `WordPress Elementor apply HTTP ${wpRes.status}: ${text.slice(0, 400)}`,
+      { status: 502 },
+    );
   } catch (error) {
     return jsonError(error);
   }

@@ -1689,6 +1689,32 @@ export type Database = {
         };
         Relationships: [];
       };
+      design_concept_messages: {
+        Row: {
+          id: string;
+          concept_id: string;
+          client_id: string;
+          role: "user" | "assistant" | "system";
+          body: string;
+          created_by: string | null;
+          revision_concept_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          concept_id: string;
+          client_id: string;
+          role: "user" | "assistant" | "system";
+          body: string;
+          created_by?: string | null;
+          revision_concept_id?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<
+          Database["public"]["Tables"]["design_concept_messages"]["Insert"]
+        >;
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Enums: { [_ in never]: never };

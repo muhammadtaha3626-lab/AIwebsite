@@ -12,13 +12,11 @@ import {
   DialogTitle,
   Divider,
   IconButton,
-  List,
-  ListItemButton,
-  ListItemText,
   Paper,
   Stack,
   TextField,
   ToggleButton,
+  CircularProgress,
   ToggleButtonGroup,
   Tooltip,
   Typography,
@@ -33,6 +31,7 @@ import HighlightOffOutlinedIcon from "@mui/icons-material/HighlightOffOutlined";
 import ComputerOutlinedIcon from "@mui/icons-material/ComputerOutlined";
 import PhoneIphoneOutlinedIcon from "@mui/icons-material/PhoneIphoneOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import SendOutlinedIcon from "@mui/icons-material/SendOutlined";
 import {
   EmptyState,
   ErrorState,
@@ -40,7 +39,12 @@ import {
   PageHeader,
   StatusChip,
 } from "@/components/ui";
-import { designAgentHeadline } from "@/lib/design/providerRotation";
+import {
+  DESIGN_PROVIDER_LABEL,
+  designAgentHeadline,
+  normalizeDesignProvider,
+  type DesignProvider,
+} from "@/lib/design/providerRotation";
 import {
   downloadDesignPdf,
   downloadDesignPng,
@@ -65,8 +69,10 @@ type DesignConcept = {
   created_at: string;
   decision_feedback: string | null;
   source: string;
+  meeting_id?: string | null;
   client_email?: string | null;
   design_version_label?: string | null;
+  drive_transcript_file_id?: string | null;
   drive_transcript_file_name?: string | null;
   approval_status?: string | null;
   provider?: string | null;
@@ -102,15 +108,46 @@ type Props = {
   mode: "agency" | "portal";
 };
 
+/** Display order requested for the three parallel compare boxes. */
+const AGENT_COLUMNS: DesignProvider[] = ["openai", "anthropic", "gemini"];
+
 function isReviewable(status: string) {
   return status === "ready" || status === "awaiting_approval";
 }
 
-function versionLabel(item: DesignConcept) {
+function isRevisable(status: string) {
   return (
-    item.design_version_label ||
-    `v${item.version_number}`
+    status === "ready" ||
+    status === "awaiting_approval" ||
+    status === "approved"
   );
+}
+
+function isGeneratingStatus(status: string) {
+  return (
+    status === "queued" ||
+    status === "generating" ||
+    status === "rendering"
+  );
+}
+
+function activeConceptRank(status: string) {
+  if (isReviewable(status)) return 3;
+  if (isGeneratingStatus(status)) return 2;
+  if (status === "approved") return 1;
+  return 0;
+}
+
+type DesignChatMessage = {
+  id: string;
+  role: "user" | "assistant" | "system";
+  body: string;
+  created_at: string;
+  revision_concept_id?: string | null;
+};
+
+function versionLabel(item: DesignConcept) {
+  return item.design_version_label || `v${item.version_number}`;
 }
 
 function shareFilename(item: DesignConcept, ext: "png" | "pdf") {
@@ -122,10 +159,977 @@ function shareFilename(item: DesignConcept, ext: "png" | "pdf") {
   return `${base || "design-preview"}.${ext}`;
 }
 
+function conceptProvider(item: DesignConcept): DesignProvider | null {
+  return (
+    normalizeDesignProvider(item.design_provider) ??
+    normalizeDesignProvider(item.provider) ??
+    normalizeDesignProvider(item.design_provider_label)
+  );
+}
+
+function transcriptKey(item: DesignConcept): string {
+  return (
+    item.drive_transcript_file_id ||
+    item.meeting_id ||
+    item.drive_transcript_file_name ||
+    `solo:${item.id}`
+  );
+}
+
+/** Latest parallel batch (same transcript/meeting), one concept per agent. */
+function pickParallelBatch(items: DesignConcept[]): {
+  groupKey: string;
+  byProvider: Partial<Record<DesignProvider, DesignConcept>>;
+} {
+  if (!items.length) return { groupKey: "", byProvider: {} };
+
+  const groups = new Map<string, DesignConcept[]>();
+  for (const item of items) {
+    const key = transcriptKey(item);
+    const list = groups.get(key) ?? [];
+    list.push(item);
+    groups.set(key, list);
+  }
+
+  const ranked = [...groups.entries()].sort((a, b) => {
+    const aReview = a[1].some((i) => isReviewable(i.status)) ? 1 : 0;
+    const bReview = b[1].some((i) => isReviewable(i.status)) ? 1 : 0;
+    if (aReview !== bReview) return bReview - aReview;
+    const aTime = Math.max(...a[1].map((i) => Date.parse(i.created_at) || 0));
+    const bTime = Math.max(...b[1].map((i) => Date.parse(i.created_at) || 0));
+    return bTime - aTime;
+  });
+
+  const [groupKey, groupItems] = ranked[0];
+  const byProvider: Partial<Record<DesignProvider, DesignConcept>> = {};
+  for (const provider of AGENT_COLUMNS) {
+    const candidates = groupItems.filter(
+      (item) => conceptProvider(item) === provider,
+    );
+    if (!candidates.length) continue;
+    candidates.sort((a, b) => {
+      const aR = activeConceptRank(a.status);
+      const bR = activeConceptRank(b.status);
+      if (aR !== bR) return bR - aR;
+      return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+    });
+    byProvider[provider] = candidates[0];
+  }
+  return { groupKey, byProvider };
+}
+
+function conceptPreviewState(item: DesignConcept, viewport: "desktop" | "mobile") {
+  const previewUrl =
+    viewport === "mobile"
+      ? item.mobile_preview_data_url
+      : item.desktop_preview_data_url;
+  const rawHtmlPreview =
+    item.prototype_html?.trim() ||
+    item.wordpress_custom_html?.trim() ||
+    item.wordpress_package?.custom_html?.trim() ||
+    "";
+  const htmlPreview = rawHtmlPreview
+    ? preparePrototypeHtmlForPreview(rawHtmlPreview)
+    : "";
+  const useHtmlPreview = Boolean(htmlPreview);
+  const shareImageUrl = pickPreviewImageUrl({
+    current: previewUrl,
+    desktop: item.desktop_preview_data_url,
+    mobile: item.mobile_preview_data_url,
+  });
+  return {
+    previewUrl,
+    htmlPreview,
+    useHtmlPreview,
+    canExpand: useHtmlPreview || Boolean(previewUrl),
+    canDownloadPng: Boolean(shareImageUrl || htmlPreview),
+    canDownloadPdf: Boolean(shareImageUrl || htmlPreview),
+    shareExportInput: {
+      currentPreviewUrl: previewUrl,
+      desktopPreviewUrl: item.desktop_preview_data_url,
+      mobilePreviewUrl: item.mobile_preview_data_url,
+      html: htmlPreview,
+      viewportWidth: viewport === "mobile" ? 390 : 1280,
+      preferHtml: useHtmlPreview,
+    },
+  };
+}
+
+function PreviewFrame(props: {
+  item: DesignConcept;
+  viewport: "desktop" | "mobile";
+  fullscreen?: boolean;
+}) {
+  const { item, viewport, fullscreen = false } = props;
+  const { previewUrl, htmlPreview, useHtmlPreview } = conceptPreviewState(
+    item,
+    viewport,
+  );
+  const frameHeight = fullscreen
+    ? "100%"
+    : viewport === "mobile"
+      ? { xs: 360, md: 420 }
+      : { xs: 320, md: 400 };
+
+  return (
+    <Box
+      sx={{
+        position: "relative",
+        borderRadius: fullscreen ? 0 : 2,
+        overflow: "hidden",
+        bgcolor: "background.default",
+        border: fullscreen ? 0 : 1,
+        borderColor: "divider",
+        minHeight: fullscreen ? "100%" : frameHeight,
+        height: fullscreen ? "100%" : undefined,
+        display: "flex",
+        justifyContent: "center",
+        alignItems: useHtmlPreview ? "stretch" : "flex-start",
+        p: useHtmlPreview ? 0 : { xs: 1, sm: 1.5 },
+      }}
+    >
+      {useHtmlPreview ? (
+        <Box
+          sx={{
+            width: viewport === "mobile" ? { xs: "100%", sm: 320 } : "100%",
+            maxWidth: "100%",
+            height: fullscreen
+              ? "100%"
+              : viewport === "mobile"
+                ? { xs: 400, md: 460 }
+                : { xs: 340, md: 400 },
+            mx: "auto",
+            bgcolor: "#ffffff",
+            border: 1,
+            borderColor: "divider",
+            boxShadow: fullscreen
+              ? "none"
+              : (theme) =>
+                  viewport === "mobile" ? theme.shadows[4] : theme.shadows[1],
+          }}
+        >
+          <iframe
+            title={`${DESIGN_PROVIDER_LABEL[conceptProvider(item) || "anthropic"]} ${viewport} HTML prototype`}
+            srcDoc={htmlPreview}
+            sandbox="allow-scripts"
+            style={{
+              width: "100%",
+              height: "100%",
+              border: 0,
+              display: "block",
+              background: "#ffffff",
+            }}
+          />
+        </Box>
+      ) : previewUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={previewUrl}
+          alt={`${viewport} design preview`}
+          style={{
+            maxWidth: "100%",
+            maxHeight: fullscreen ? "100%" : undefined,
+            height: "auto",
+            display: "block",
+            objectFit: "contain",
+          }}
+        />
+      ) : (
+        <Typography sx={{ p: 4 }} color="text.secondary" align="center">
+          Preview not ready yet ({item.status}).
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+function DesignAgentBox(props: {
+  provider: DesignProvider;
+  item: DesignConcept | null;
+  busy: boolean;
+  shareBusy: "png" | "pdf" | null;
+  onApprove: (item: DesignConcept) => void;
+  onReject: (item: DesignConcept) => void;
+  onDownloadPng: (item: DesignConcept, viewport: "desktop" | "mobile") => void;
+  onDownloadPdf: (item: DesignConcept, viewport: "desktop" | "mobile") => void;
+  onRefresh: (options?: { quiet?: boolean }) => Promise<void>;
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  const {
+    provider,
+    item,
+    busy,
+    shareBusy,
+    onApprove,
+    onReject,
+    onDownloadPng,
+    onDownloadPdf,
+    onRefresh,
+    onNotice,
+    onError,
+  } = props;
+  const [viewport, setViewport] = React.useState<"desktop" | "mobile">(
+    "desktop",
+  );
+  const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
+  const [chatInput, setChatInput] = React.useState("");
+  const [chatMessages, setChatMessages] = React.useState<DesignChatMessage[]>(
+    [],
+  );
+  const [chatLoading, setChatLoading] = React.useState(false);
+  const [chatSending, setChatSending] = React.useState(false);
+  const chatEndRef = React.useRef<HTMLDivElement | null>(null);
+  const label = DESIGN_PROVIDER_LABEL[provider];
+
+  const loadChat = React.useCallback(async (conceptId: string) => {
+    setChatLoading(true);
+    try {
+      const res = await fetch(`/api/v1/design-concepts/${conceptId}/revise`);
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error?.message ?? "Failed to load chat");
+      }
+      setChatMessages((body.items ?? []) as DesignChatMessage[]);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Failed to load chat");
+    } finally {
+      setChatLoading(false);
+    }
+  }, [onError]);
+
+  React.useEffect(() => {
+    if (!fullscreenOpen || !item?.id) return;
+    void loadChat(item.id);
+  }, [fullscreenOpen, item?.id, loadChat]);
+
+  React.useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages, chatSending]);
+
+  React.useEffect(() => {
+    if (!fullscreenOpen || !item || !isGeneratingStatus(item.status)) return;
+    const timer = window.setInterval(() => {
+      void onRefresh({ quiet: true }).catch(() => undefined);
+      void loadChat(item.id).catch(() => undefined);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [fullscreenOpen, item, onRefresh, loadChat]);
+
+  const sendChat = async () => {
+    if (!item?.content_hash || !chatInput.trim() || chatSending) return;
+    if (!isRevisable(item.status)) return;
+    const text = chatInput.trim();
+    setChatSending(true);
+    setChatInput("");
+    const optimistic: DesignChatMessage = {
+      id: `local-${Date.now()}`,
+      role: "user",
+      body: text,
+      created_at: new Date().toISOString(),
+    };
+    setChatMessages((prev) => [...prev, optimistic]);
+    try {
+      const res = await fetch(`/api/v1/design-concepts/${item.id}/revise`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          contentHash: item.content_hash,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error?.message ?? "Revision failed");
+      if (Array.isArray(body.messages)) {
+        setChatMessages(body.messages as DesignChatMessage[]);
+      }
+      onNotice(
+        body.notice ??
+          "Revision started. The same AI agent is updating this design.",
+      );
+      await onRefresh({ quiet: true });
+      for (const delay of [8000, 20000, 45000]) {
+        window.setTimeout(() => {
+          void onRefresh({ quiet: true }).catch(() => undefined);
+        }, delay);
+      }
+    } catch (e) {
+      setChatMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+      setChatInput(text);
+      onError(e instanceof Error ? e.message : "Revision failed");
+    } finally {
+      setChatSending(false);
+    }
+  };
+
+  if (!item) {
+    return (
+      <Paper
+        variant="outlined"
+        sx={{
+          p: 2.5,
+          minHeight: 320,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Stack spacing={1} alignItems="center">
+          <Typography variant="h6">{label}</Typography>
+          <Typography variant="body2" color="text.secondary" align="center">
+            Waiting for {label} design concept…
+          </Typography>
+        </Stack>
+      </Paper>
+    );
+  }
+
+  const preview = conceptPreviewState(item, viewport);
+  const displayTitle = safeDisplayText(
+    item.title,
+    safeDisplayText(item.design_version_label, "Website design concept"),
+  );
+  const generatedAt = item.created_at
+    ? new Date(item.created_at).toLocaleString()
+    : null;
+  const agentInfo = designAgentHeadline({
+    provider: item.design_provider || item.provider || provider,
+    providerLabel: item.design_provider_label || label,
+    model: item.model || null,
+  });
+
+  return (
+    <>
+      <Paper variant="outlined" sx={{ overflow: "hidden", height: "100%" }}>
+        <Box sx={{ px: 2, pt: 2, pb: 1.5 }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            justifyContent="space-between"
+            alignItems="flex-start"
+            flexWrap="wrap"
+            useFlexGap
+          >
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography variant="h6" component="h2" gutterBottom noWrap>
+                {displayTitle}
+              </Typography>
+              {item.summary ? (
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{
+                    mb: 1,
+                    display: "-webkit-box",
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: "vertical",
+                    overflow: "hidden",
+                  }}
+                >
+                  {safeDisplayText(item.summary, "")}
+                </Typography>
+              ) : null}
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <StatusChip status={item.status} />
+                <Chip
+                  size="small"
+                  label={`Approval: ${item.approval_status || "pending"}`}
+                  variant="outlined"
+                />
+              </Stack>
+              <Stack
+                direction="row"
+                spacing={1.5}
+                flexWrap="wrap"
+                useFlexGap
+                sx={{ mt: 1 }}
+              >
+                {item.client_email ? (
+                  <Typography variant="caption" color="text.secondary">
+                    Client · {item.client_email}
+                  </Typography>
+                ) : null}
+                <Typography variant="caption" color="text.secondary">
+                  Version · {versionLabel(item)}
+                </Typography>
+                {generatedAt ? (
+                  <Typography variant="caption" color="text.secondary">
+                    Generated · {generatedAt}
+                  </Typography>
+                ) : null}
+              </Stack>
+
+              <Box
+                sx={{
+                  mt: 1.5,
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: 1,
+                  borderColor: "primary.main",
+                  bgcolor: (theme) =>
+                    theme.palette.mode === "dark"
+                      ? "rgba(74, 134, 247, 0.14)"
+                      : "rgba(37, 99, 235, 0.08)",
+                }}
+              >
+                <Stack direction="row" spacing={1} alignItems="flex-start">
+                  <AutoAwesomeOutlinedIcon color="primary" sx={{ mt: 0.25 }} />
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      variant="overline"
+                      color="primary"
+                      fontWeight={700}
+                      letterSpacing={0.6}
+                    >
+                      AI agent used
+                    </Typography>
+                    <Typography variant="subtitle1" fontWeight={700}>
+                      {agentInfo.agent}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Model version:{" "}
+                      <Box
+                        component="span"
+                        sx={{
+                          fontWeight: 700,
+                          color: "text.primary",
+                          fontFamily:
+                            "ui-monospace, SFMono-Regular, Menlo, monospace",
+                        }}
+                      >
+                        {agentInfo.model}
+                      </Box>
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Box>
+            </Box>
+
+            {isReviewable(item.status) ? (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="success"
+                  disabled={busy}
+                  startIcon={<CheckCircleOutlineIcon />}
+                  onClick={() => onApprove(item)}
+                >
+                  Approve
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  disabled={busy}
+                  startIcon={<HighlightOffOutlinedIcon />}
+                  onClick={() => onReject(item)}
+                >
+                  Reject
+                </Button>
+              </Stack>
+            ) : null}
+          </Stack>
+
+          {!item.live_ai ? (
+            <Alert severity="info" sx={{ mt: 1.5 }}>
+              AI output is stub until the provider is live-verified in n8n.
+            </Alert>
+          ) : null}
+        </Box>
+
+        <Divider />
+
+        <Box
+          sx={{
+            px: 1.5,
+            py: 1,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 1,
+            bgcolor: "action.hover",
+            borderBottom: 1,
+            borderColor: "divider",
+          }}
+        >
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={viewport}
+            onChange={(_, v) => {
+              if (v) setViewport(v);
+            }}
+            aria-label={`${label} preview viewport`}
+            sx={{
+              bgcolor: "background.paper",
+              border: 1,
+              borderColor: "divider",
+              "& .MuiToggleButton-root": {
+                color: "text.secondary",
+                border: 0,
+                px: 1.25,
+                "&.Mui-selected": {
+                  color: "primary.main",
+                  bgcolor: (theme) =>
+                    theme.palette.mode === "dark"
+                      ? "rgba(74, 134, 247, 0.16)"
+                      : "rgba(37, 99, 235, 0.12)",
+                },
+              },
+            }}
+          >
+            <ToggleButton value="desktop" aria-label="Desktop preview">
+              <ComputerOutlinedIcon fontSize="small" sx={{ mr: 0.5 }} />
+              Desktop
+            </ToggleButton>
+            <ToggleButton value="mobile" aria-label="Mobile preview">
+              <PhoneIphoneOutlinedIcon fontSize="small" sx={{ mr: 0.5 }} />
+              Mobile
+            </ToggleButton>
+          </ToggleButtonGroup>
+
+          <Box sx={{ flexGrow: 1 }} />
+
+          <Tooltip title="Expand to full screen">
+            <span>
+              <IconButton
+                color="primary"
+                disabled={!preview.canExpand}
+                onClick={() => setFullscreenOpen(true)}
+                aria-label={`Expand ${label} design preview`}
+              >
+                <FullscreenOutlinedIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
+
+          <Tooltip
+            title={
+              preview.canDownloadPng
+                ? "Download design PNG for client review"
+                : "PNG export not available yet"
+            }
+          >
+            <span>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<ImageOutlinedIcon />}
+                disabled={!preview.canDownloadPng || shareBusy !== null}
+                onClick={() => onDownloadPng(item, viewport)}
+              >
+                {shareBusy === "png" ? "Saving…" : "PNG"}
+              </Button>
+            </span>
+          </Tooltip>
+
+          <Tooltip
+            title={
+              preview.canDownloadPdf
+                ? "Download design PDF for client approval"
+                : "PDF export not available yet"
+            }
+          >
+            <span>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<PictureAsPdfOutlinedIcon />}
+                disabled={!preview.canDownloadPdf || shareBusy !== null}
+                onClick={() => onDownloadPdf(item, viewport)}
+              >
+                {shareBusy === "pdf" ? "Saving…" : "PDF"}
+              </Button>
+            </span>
+          </Tooltip>
+        </Box>
+
+        <Box sx={{ p: 1.5 }}>
+          <PreviewFrame item={item} viewport={viewport} />
+        </Box>
+
+        {item.status === "approved" ? (
+          <Box sx={{ px: 2, pb: 2 }}>
+            <Alert
+              severity={
+                item.wordpress_upload?.ok || item.wordpress_page_url
+                  ? "success"
+                  : item.wordpress_upload?.status === "not_configured"
+                    ? "warning"
+                    : item.wordpress_upload && !item.wordpress_upload.ok
+                      ? "error"
+                      : "success"
+              }
+              sx={{ mb: 1.5 }}
+            >
+              {item.wordpress_upload?.ok || item.wordpress_page_url
+                ? "Design approved and uploaded to WordPress."
+                : item.wordpress_custom_html || item.wordpress_package
+                  ? item.wordpress_upload?.message ||
+                    "Design approved. WordPress package ready; auto-upload pending site credentials."
+                  : "Generating WordPress HTML/CSS/JS — refresh shortly."}
+            </Alert>
+
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {(item.wordpress_page_url || item.wordpress_upload?.link) && (
+                <Button
+                  size="small"
+                  variant="contained"
+                  component="a"
+                  href={
+                    item.wordpress_page_url ||
+                    item.wordpress_upload?.link ||
+                    undefined
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open WordPress page
+                </Button>
+              )}
+              {(item.wordpress_edit_url || item.wordpress_upload?.editLink) && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  component="a"
+                  href={
+                    item.wordpress_edit_url ||
+                    item.wordpress_upload?.editLink ||
+                    undefined
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Edit in WordPress
+                </Button>
+              )}
+              {(item.wordpress_custom_html ||
+                item.wordpress_package?.custom_html) && (
+                <Button
+                  size="small"
+                  variant="text"
+                  startIcon={<DownloadOutlinedIcon />}
+                  onClick={() =>
+                    downloadTextFile(
+                      "wordpress-custom-html.html",
+                      item.wordpress_custom_html ||
+                        item.wordpress_package?.custom_html ||
+                        "",
+                      "text/html",
+                    )
+                  }
+                >
+                  WordPress HTML
+                </Button>
+              )}
+              {(item.production_html || item.wordpress_package?.html) && (
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() =>
+                    downloadTextFile(
+                      "index.html",
+                      item.production_html ||
+                        item.wordpress_package?.html ||
+                        "",
+                      "text/html",
+                    )
+                  }
+                >
+                  index.html
+                </Button>
+              )}
+              {(item.production_css || item.wordpress_package?.css) && (
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() =>
+                    downloadTextFile(
+                      "style.css",
+                      item.production_css || item.wordpress_package?.css || "",
+                      "text/css",
+                    )
+                  }
+                >
+                  style.css
+                </Button>
+              )}
+              {(item.production_javascript ||
+                item.wordpress_package?.javascript) && (
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() =>
+                    downloadTextFile(
+                      "script.js",
+                      item.production_javascript ||
+                        item.wordpress_package?.javascript ||
+                        "",
+                      "text/javascript",
+                    )
+                  }
+                >
+                  script.js
+                </Button>
+              )}
+            </Stack>
+          </Box>
+        ) : null}
+
+        {item.decision_feedback ? (
+          <Box sx={{ px: 2, pb: 2 }}>
+            <Alert severity="warning">Feedback: {item.decision_feedback}</Alert>
+          </Box>
+        ) : null}
+      </Paper>
+
+      <Dialog
+        open={fullscreenOpen}
+        onClose={() => setFullscreenOpen(false)}
+        fullScreen
+        PaperProps={{
+          sx: {
+            bgcolor: "background.default",
+            display: "flex",
+            flexDirection: "column",
+          },
+        }}
+      >
+        <Box
+          sx={{
+            px: 2,
+            py: 1.25,
+            display: "flex",
+            alignItems: "center",
+            gap: 1,
+            borderBottom: 1,
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="subtitle1" fontWeight={700} noWrap>
+              {displayTitle}
+            </Typography>
+            <Typography
+              variant="caption"
+              color="primary.main"
+              fontWeight={700}
+              noWrap
+            >
+              {agentInfo.summary}
+            </Typography>
+          </Box>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={viewport}
+            onChange={(_, v) => {
+              if (v) setViewport(v);
+            }}
+          >
+            <ToggleButton value="desktop">Desktop</ToggleButton>
+            <ToggleButton value="mobile">Mobile</ToggleButton>
+          </ToggleButtonGroup>
+          <Tooltip title="Download PNG">
+            <span>
+              <IconButton
+                disabled={!preview.canDownloadPng || shareBusy !== null}
+                onClick={() => onDownloadPng(item, viewport)}
+                aria-label={`Download ${label} PNG`}
+              >
+                <ImageOutlinedIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Download PDF">
+            <span>
+              <IconButton
+                disabled={!preview.canDownloadPdf || shareBusy !== null}
+                onClick={() => onDownloadPdf(item, viewport)}
+                aria-label={`Download ${label} PDF`}
+              >
+                <PictureAsPdfOutlinedIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <IconButton
+            onClick={() => setFullscreenOpen(false)}
+            aria-label="Exit full screen"
+          >
+            <CloseFullscreenOutlinedIcon />
+          </IconButton>
+        </Box>
+        <Box
+          sx={{
+            flex: 1,
+            minHeight: 0,
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "1fr",
+              md: "minmax(0, 1fr) 360px",
+            },
+            gridTemplateRows: {
+              xs: "minmax(240px, 1fr) minmax(280px, 42vh)",
+              md: "1fr",
+            },
+          }}
+        >
+          <Box sx={{ minHeight: 0, p: { xs: 0, sm: 1.5 } }}>
+            <PreviewFrame item={item} viewport={viewport} fullscreen />
+          </Box>
+          <Box
+            sx={{
+              borderLeft: { xs: 0, md: 1 },
+              borderTop: { xs: 1, md: 0 },
+              borderColor: "divider",
+              bgcolor: "background.paper",
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
+            }}
+          >
+            <Box sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: "divider" }}>
+              <Typography variant="subtitle2" fontWeight={700}>
+                Request changes
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {agentInfo.agent} will update this design
+                {item.model ? ` (${agentInfo.model})` : ""}.
+              </Typography>
+              {item.status === "approved" ? (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                  Changes will move this design back to pending approval.
+                </Alert>
+              ) : null}
+              {isGeneratingStatus(item.status) ? (
+                <Alert severity="info" sx={{ mt: 1 }}>
+                  AI is updating this design…
+                </Alert>
+              ) : null}
+            </Box>
+            <Box
+              sx={{
+                flex: 1,
+                minHeight: 0,
+                overflow: "auto",
+                px: 2,
+                py: 1.5,
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+              }}
+            >
+              {chatLoading && !chatMessages.length ? (
+                <Stack alignItems="center" py={3}>
+                  <CircularProgress size={24} />
+                </Stack>
+              ) : null}
+              {!chatLoading && !chatMessages.length ? (
+                <Typography variant="body2" color="text.secondary">
+                  Describe what to change. Examples: “Make the hero darker”,
+                  “Swap the CTA to Contact Us”, “Tighten mobile spacing”.
+                </Typography>
+              ) : null}
+              {chatMessages.map((msg) => {
+                const isUser = msg.role === "user";
+                const isSystem = msg.role === "system";
+                return (
+                  <Box
+                    key={msg.id}
+                    sx={{
+                      alignSelf: isUser ? "flex-end" : "flex-start",
+                      maxWidth: "92%",
+                      px: 1.25,
+                      py: 1,
+                      borderRadius: 2,
+                      bgcolor: isUser
+                        ? "primary.main"
+                        : isSystem
+                          ? "action.hover"
+                          : "action.selected",
+                      color: isUser ? "primary.contrastText" : "text.primary",
+                      border: isSystem ? 1 : 0,
+                      borderColor: "divider",
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
+                      {msg.body}
+                    </Typography>
+                  </Box>
+                );
+              })}
+              {chatSending ? (
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <CircularProgress size={16} />
+                  <Typography variant="caption" color="text.secondary">
+                    Sending to {agentInfo.agent}…
+                  </Typography>
+                </Stack>
+              ) : null}
+              <div ref={chatEndRef} />
+            </Box>
+            <Box
+              sx={{
+                p: 1.5,
+                borderTop: 1,
+                borderColor: "divider",
+                display: "flex",
+                gap: 1,
+                alignItems: "flex-end",
+              }}
+            >
+              <TextField
+                fullWidth
+                multiline
+                maxRows={4}
+                size="small"
+                placeholder={
+                  isRevisable(item.status)
+                    ? "Suggest a change…"
+                    : isGeneratingStatus(item.status)
+                      ? "Wait for the current revision to finish…"
+                      : "Chat unavailable for this status"
+                }
+                value={chatInput}
+                disabled={
+                  chatSending ||
+                  !isRevisable(item.status) ||
+                  !item.content_hash
+                }
+                onChange={(e) => setChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendChat();
+                  }
+                }}
+              />
+              <IconButton
+                color="primary"
+                disabled={
+                  chatSending ||
+                  !chatInput.trim() ||
+                  !isRevisable(item.status) ||
+                  !item.content_hash
+                }
+                onClick={() => void sendChat()}
+                aria-label="Send revision request"
+              >
+                <SendOutlinedIcon />
+              </IconButton>
+            </Box>
+          </Box>
+        </Box>
+      </Dialog>
+    </>
+  );
+}
+
 export function DesignReviewView({ mode }: Props) {
   const [items, setItems] = React.useState<DesignConcept[]>([]);
   const [selectedId, setSelectedId] = React.useState<string>("");
-  const [viewport, setViewport] = React.useState<"desktop" | "mobile">("desktop");
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [shareError, setShareError] = React.useState<string | null>(null);
@@ -134,7 +1138,6 @@ export function DesignReviewView({ mode }: Props) {
   const [rejectOpen, setRejectOpen] = React.useState(false);
   const [approveOpen, setApproveOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
   const [shareBusy, setShareBusy] = React.useState<"png" | "pdf" | null>(null);
 
   const load = React.useCallback(async (options?: { quiet?: boolean }) => {
@@ -143,7 +1146,7 @@ export function DesignReviewView({ mode }: Props) {
       setLoadError(null);
     }
     try {
-      const res = await fetch("/api/v1/design-concepts?limit=30");
+      const res = await fetch("/api/v1/design-concepts?limit=60");
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error?.message ?? "Failed to load");
       const list = (body.items ?? []) as DesignConcept[];
@@ -166,47 +1169,7 @@ export function DesignReviewView({ mode }: Props) {
   }, [load]);
 
   const selected = items.find((i) => i.id === selectedId) ?? null;
-  const previewUrl =
-    viewport === "mobile"
-      ? selected?.mobile_preview_data_url
-      : selected?.desktop_preview_data_url;
-  // Approved packages often store multi-file html (links to style.css). Prefer
-  // the original interactive prototype, then inlined WordPress custom HTML.
-  const rawHtmlPreview =
-    selected?.prototype_html?.trim() ||
-    selected?.wordpress_custom_html?.trim() ||
-    selected?.wordpress_package?.custom_html?.trim() ||
-    "";
-  const htmlPreview = rawHtmlPreview
-    ? preparePrototypeHtmlForPreview(rawHtmlPreview)
-    : "";
-  const useHtmlPreview = Boolean(htmlPreview);
-  const canExpand = useHtmlPreview || Boolean(previewUrl);
-  const shareImageUrl = pickPreviewImageUrl({
-    current: previewUrl,
-    desktop: selected?.desktop_preview_data_url,
-    mobile: selected?.mobile_preview_data_url,
-  });
-  const canDownloadPng = Boolean(shareImageUrl || htmlPreview);
-  const canDownloadPdf = Boolean(shareImageUrl || htmlPreview);
-
-  const displayTitle = selected
-    ? safeDisplayText(
-        selected.title,
-        safeDisplayText(selected.design_version_label, "Design concept"),
-      )
-    : "Design concept";
-  const generatedAt = selected?.created_at
-    ? new Date(selected.created_at).toLocaleString()
-    : null;
-  const agentInfo = selected
-    ? designAgentHeadline({
-        provider:
-          selected.design_provider || selected.provider || null,
-        providerLabel: selected.design_provider_label || null,
-        model: selected.model || null,
-      })
-    : null;
+  const batch = React.useMemo(() => pickParallelBatch(items), [items]);
 
   const decide = async (decision: "approved" | "rejected") => {
     if (!selected?.content_hash) return;
@@ -248,28 +1211,20 @@ export function DesignReviewView({ mode }: Props) {
     }
   };
 
-  const shareExportInput = selected
-    ? {
-        currentPreviewUrl: previewUrl,
-        desktopPreviewUrl: selected.desktop_preview_data_url,
-        mobilePreviewUrl: selected.mobile_preview_data_url,
-        html: htmlPreview,
-        viewportWidth: viewport === "mobile" ? 390 : 1280,
-        // Export the same HTML prototype the reviewer is looking at.
-        preferHtml: useHtmlPreview,
-      }
-    : null;
-
-  const handleDownloadPng = async () => {
-    if (!selected || !shareExportInput) return;
+  const handleDownloadPng = async (
+    item: DesignConcept,
+    viewport: "desktop" | "mobile",
+  ) => {
+    const preview = conceptPreviewState(item, viewport);
+    if (!preview.canDownloadPng) return;
     setShareBusy("png");
     setShareError(null);
     try {
       await downloadDesignPng({
-        ...shareExportInput,
-        filename: shareFilename(selected, "png"),
+        ...preview.shareExportInput,
+        filename: shareFilename(item, "png"),
       });
-      setNotice("PNG downloaded — ready to send to the client.");
+      setNotice(`PNG downloaded (${DESIGN_PROVIDER_LABEL[conceptProvider(item) ?? "anthropic"]}) — ready to send to the client.`);
     } catch (e) {
       setShareError(e instanceof Error ? e.message : "PNG download failed");
     } finally {
@@ -277,108 +1232,25 @@ export function DesignReviewView({ mode }: Props) {
     }
   };
 
-  const handleDownloadPdf = async () => {
-    if (!selected || !shareExportInput) return;
+  const handleDownloadPdf = async (
+    item: DesignConcept,
+    viewport: "desktop" | "mobile",
+  ) => {
+    const preview = conceptPreviewState(item, viewport);
+    if (!preview.canDownloadPdf) return;
     setShareBusy("pdf");
     setShareError(null);
     try {
       await downloadDesignPdf({
-        ...shareExportInput,
-        filename: shareFilename(selected, "pdf"),
+        ...preview.shareExportInput,
+        filename: shareFilename(item, "pdf"),
       });
-      setNotice("PDF downloaded — ready to send to the client.");
+      setNotice(`PDF downloaded (${DESIGN_PROVIDER_LABEL[conceptProvider(item) ?? "anthropic"]}) — ready to send to the client.`);
     } catch (e) {
       setShareError(e instanceof Error ? e.message : "PDF export failed");
     } finally {
       setShareBusy(null);
     }
-  };
-
-  const renderPreviewFrame = (opts: { fullscreen?: boolean }) => {
-    const fullscreen = Boolean(opts.fullscreen);
-    const frameHeight = fullscreen
-      ? "100%"
-      : viewport === "mobile"
-        ? { xs: 520, md: 640 }
-        : { xs: 420, md: 620 };
-
-    return (
-      <Box
-        sx={{
-          position: "relative",
-          borderRadius: fullscreen ? 0 : 2,
-          overflow: "hidden",
-          bgcolor: "background.default",
-          border: fullscreen ? 0 : 1,
-          borderColor: "divider",
-          minHeight: fullscreen ? "100%" : frameHeight,
-          height: fullscreen ? "100%" : undefined,
-          display: "flex",
-          justifyContent: "center",
-          alignItems: useHtmlPreview ? "stretch" : "flex-start",
-          p: useHtmlPreview ? 0 : { xs: 1, sm: 2 },
-        }}
-      >
-        {useHtmlPreview ? (
-          <Box
-            sx={{
-              width: viewport === "mobile" ? { xs: "100%", sm: 390 } : "100%",
-              maxWidth: "100%",
-              height: fullscreen
-                ? "100%"
-                : viewport === "mobile"
-                  ? { xs: 560, md: 700 }
-                  : { xs: 460, md: 620 },
-              mx: "auto",
-              // Website canvas stays light; chrome around it follows app theme.
-              bgcolor: "#ffffff",
-              border: 1,
-              borderColor: "divider",
-              boxShadow: fullscreen
-                ? "none"
-                : (theme) =>
-                    viewport === "mobile"
-                      ? theme.shadows[4]
-                      : theme.shadows[1],
-            }}
-          >
-            <iframe
-              title={`${viewport} HTML prototype`}
-              srcDoc={htmlPreview}
-              // allow-scripts: in-page hash routing works.
-              // Do NOT add allow-same-origin — relative hrefs would navigate this
-              // iframe into the Next.js app (e.g. Design Review) instead of
-              // staying inside the prototype.
-              sandbox="allow-scripts"
-              style={{
-                width: "100%",
-                height: "100%",
-                border: 0,
-                display: "block",
-                background: "#ffffff",
-              }}
-            />
-          </Box>
-        ) : previewUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={previewUrl}
-            alt={`${viewport} design preview`}
-            style={{
-              maxWidth: "100%",
-              maxHeight: fullscreen ? "100%" : undefined,
-              height: "auto",
-              display: "block",
-              objectFit: "contain",
-            }}
-          />
-        ) : (
-          <Typography sx={{ p: 6 }} color="text.secondary" align="center">
-            Preview not ready yet ({selected?.status ?? "unknown"}).
-          </Typography>
-        )}
-      </Box>
-    );
   };
 
   return (
@@ -387,8 +1259,8 @@ export function DesignReviewView({ mode }: Props) {
         title="Design Review"
         description={
           mode === "portal"
-            ? "Compare Claude, ChatGPT, and Gemini concepts from your meeting. Expand, download PNG/PDF, then approve the one you want."
-            : "Each run creates Claude, ChatGPT, and Gemini concepts. Expand, download PNG/PDF, then approve the selected design."
+            ? "Compare ChatGPT, Claude, and Gemini concepts side by side. Expand, download PNG/PDF, then approve the one you want."
+            : "Each run creates ChatGPT, Claude, and Gemini concepts in three boxes. Expand, download PNG/PDF, then approve the selected design."
         }
       />
 
@@ -415,7 +1287,7 @@ export function DesignReviewView({ mode }: Props) {
       ) : !loadError && !items.length ? (
         <EmptyState
           title="No design concepts yet"
-          description="When the transcript design workflow finishes, Claude, ChatGPT, and Gemini previews appear here for review and client sharing."
+          description="When the transcript design workflow finishes, ChatGPT, Claude, and Gemini previews appear here as three boxes for review and client sharing."
         />
       ) : items.length ? (
         <Box
@@ -424,497 +1296,33 @@ export function DesignReviewView({ mode }: Props) {
             gap: 2,
             gridTemplateColumns: {
               xs: "1fr",
-              md: "minmax(240px, 300px) minmax(0, 1fr)",
+              lg: "repeat(3, minmax(0, 1fr))",
             },
-            alignItems: "start",
+            alignItems: "stretch",
           }}
         >
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 1,
-              position: { md: "sticky" },
-              top: { md: 16 },
-              maxHeight: { md: "calc(100vh - 120px)" },
-              overflow: "auto",
-            }}
-          >
-            <Typography
-              variant="subtitle2"
-              sx={{ px: 1.5, pt: 1, pb: 0.5, color: "text.secondary" }}
-            >
-              Versions
-            </Typography>
-            <List disablePadding dense>
-              {items.map((item) => {
-                const selectedItem = item.id === selectedId;
-                return (
-                  <ListItemButton
-                    key={item.id}
-                    selected={selectedItem}
-                    onClick={() => setSelectedId(item.id)}
-                    sx={{
-                      borderRadius: 2,
-                      mb: 0.5,
-                      alignItems: "flex-start",
-                      py: 1.25,
-                    }}
-                  >
-                    <ListItemText
-                      primary={
-                        <Typography
-                          variant="body2"
-                          fontWeight={selectedItem ? 700 : 600}
-                          noWrap
-                        >
-                          {versionLabel(item)}
-                        </Typography>
-                      }
-                      secondary={
-                        <Stack spacing={0.75} sx={{ mt: 0.5 }}>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{
-                              display: "-webkit-box",
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: "vertical",
-                              overflow: "hidden",
-                            }}
-                          >
-                            {safeDisplayText(
-                              item.title,
-                              safeDisplayText(item.design_version_label, "Concept"),
-                            )}
-                          </Typography>
-                          <Typography variant="caption" color="primary.main" fontWeight={600}>
-                            {
-                              designAgentHeadline({
-                                provider:
-                                  item.design_provider || item.provider || null,
-                                providerLabel: item.design_provider_label || null,
-                                model: item.model || null,
-                              }).summary
-                            }
-                          </Typography>
-                          <StatusChip status={item.status} />
-                        </Stack>
-                      }
-                      slotProps={{
-                        secondary: { component: "div" },
-                      }}
-                    />
-                  </ListItemButton>
-                );
-              })}
-            </List>
-          </Paper>
-
-          <Stack spacing={2}>
-            {selected ? (
-              <Paper variant="outlined" sx={{ overflow: "hidden" }}>
-                <Box sx={{ px: { xs: 2, sm: 2.5 }, pt: 2.5, pb: 2 }}>
-                  <Stack
-                    direction={{ xs: "column", lg: "row" }}
-                    spacing={2}
-                    justifyContent="space-between"
-                    alignItems={{ lg: "flex-start" }}
-                  >
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography variant="h5" component="h2" gutterBottom>
-                        {displayTitle}
-                      </Typography>
-                      {selected.summary ? (
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{ mb: 1.5, maxWidth: 720 }}
-                        >
-                          {safeDisplayText(selected.summary, "")}
-                        </Typography>
-                      ) : null}
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                        <StatusChip status={selected.status} />
-                        <Chip
-                          size="small"
-                          label={`Approval: ${selected.approval_status || "pending"}`}
-                          variant="outlined"
-                        />
-                      </Stack>
-                      <Stack
-                        direction="row"
-                        spacing={2}
-                        flexWrap="wrap"
-                        useFlexGap
-                        sx={{ mt: 1.5 }}
-                      >
-                        {selected.client_email ? (
-                          <Typography variant="caption" color="text.secondary">
-                            Client · {selected.client_email}
-                          </Typography>
-                        ) : null}
-                        <Typography variant="caption" color="text.secondary">
-                          Version · {versionLabel(selected)}
-                        </Typography>
-                        {generatedAt ? (
-                          <Typography variant="caption" color="text.secondary">
-                            Generated · {generatedAt}
-                          </Typography>
-                        ) : null}
-                      </Stack>
-
-                      {agentInfo ? (
-                        <Box
-                          sx={{
-                            mt: 2,
-                            p: 1.75,
-                            borderRadius: 2,
-                            border: 1,
-                            borderColor: "primary.main",
-                            bgcolor: (theme) =>
-                              theme.palette.mode === "dark"
-                                ? "rgba(74, 134, 247, 0.14)"
-                                : "rgba(37, 99, 235, 0.08)",
-                            color: "text.primary",
-                            maxWidth: 560,
-                          }}
-                        >
-                          <Stack direction="row" spacing={1.5} alignItems="flex-start">
-                            <AutoAwesomeOutlinedIcon color="primary" sx={{ mt: 0.25 }} />
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography
-                                variant="overline"
-                                color="primary"
-                                fontWeight={700}
-                                letterSpacing={0.6}
-                              >
-                                AI agent used
-                              </Typography>
-                              <Typography variant="h6" component="p" sx={{ lineHeight: 1.3 }}>
-                                {agentInfo.agent}
-                              </Typography>
-                              <Typography variant="body2" color="text.secondary">
-                                Model version:{" "}
-                                <Box
-                                  component="span"
-                                  sx={{
-                                    fontWeight: 700,
-                                    color: "text.primary",
-                                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                                  }}
-                                >
-                                  {agentInfo.model}
-                                </Box>
-                              </Typography>
-                              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                                This design concept was generated by {agentInfo.agent}
-                                {agentInfo.model !== "version not recorded"
-                                  ? ` (${agentInfo.model})`
-                                  : ""}
-                                .
-                              </Typography>
-                            </Box>
-                          </Stack>
-                        </Box>
-                      ) : null}
-                    </Box>
-
-                    {isReviewable(selected.status) ? (
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                        <Button
-                          variant="contained"
-                          color="success"
-                          disabled={busy}
-                          startIcon={<CheckCircleOutlineIcon />}
-                          onClick={() => setApproveOpen(true)}
-                        >
-                          Approve
-                        </Button>
-                        <Button
-                          variant="outlined"
-                          color="error"
-                          disabled={busy}
-                          startIcon={<HighlightOffOutlinedIcon />}
-                          onClick={() => setRejectOpen(true)}
-                        >
-                          Reject
-                        </Button>
-                      </Stack>
-                    ) : null}
-                  </Stack>
-
-                  {!selected.live_ai ? (
-                    <Alert severity="info" sx={{ mt: 2 }}>
-                      AI output is stub until Anthropic is live-verified in n8n.
-                      Previews may be placeholders until the renderer is configured.
-                    </Alert>
-                  ) : null}
-                </Box>
-
-                <Divider />
-
-                <Box
-                  sx={{
-                    px: { xs: 1.5, sm: 2 },
-                    py: 1.25,
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: 1,
-                    bgcolor: "action.hover",
-                    borderBottom: 1,
-                    borderColor: "divider",
-                  }}
-                >
-                  <ToggleButtonGroup
-                    exclusive
-                    size="small"
-                    value={viewport}
-                    onChange={(_, v) => {
-                      if (v) setViewport(v);
-                    }}
-                    aria-label="Preview viewport"
-                    sx={{
-                      bgcolor: "background.paper",
-                      border: 1,
-                      borderColor: "divider",
-                      "& .MuiToggleButton-root": {
-                        color: "text.secondary",
-                        border: 0,
-                        px: 1.5,
-                        "&.Mui-selected": {
-                          color: "primary.main",
-                          bgcolor: (theme) =>
-                            theme.palette.mode === "dark"
-                              ? "rgba(74, 134, 247, 0.16)"
-                              : "rgba(37, 99, 235, 0.12)",
-                        },
-                      },
-                    }}
-                  >
-                    <ToggleButton value="desktop" aria-label="Desktop preview">
-                      <ComputerOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />
-                      Desktop
-                    </ToggleButton>
-                    <ToggleButton value="mobile" aria-label="Mobile preview">
-                      <PhoneIphoneOutlinedIcon fontSize="small" sx={{ mr: 0.75 }} />
-                      Mobile
-                    </ToggleButton>
-                  </ToggleButtonGroup>
-
-                  <Box sx={{ flexGrow: 1 }} />
-
-                  <Tooltip title="Expand to full screen">
-                    <span>
-                      <IconButton
-                        color="primary"
-                        disabled={!canExpand}
-                        onClick={() => setFullscreenOpen(true)}
-                        aria-label="Expand design preview"
-                      >
-                        <FullscreenOutlinedIcon />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-
-                  <Tooltip
-                    title={
-                      canDownloadPng
-                        ? "Download design PNG for client review"
-                        : "PNG export not available yet"
-                    }
-                  >
-                    <span>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        startIcon={<ImageOutlinedIcon />}
-                        disabled={!canDownloadPng || shareBusy !== null}
-                        onClick={() => void handleDownloadPng()}
-                      >
-                        {shareBusy === "png" ? "Saving…" : "PNG"}
-                      </Button>
-                    </span>
-                  </Tooltip>
-
-                  <Tooltip
-                    title={
-                      canDownloadPdf
-                        ? "Download design PDF for client approval"
-                        : "PDF export not available yet"
-                    }
-                  >
-                    <span>
-                      <Button
-                        size="small"
-                        variant="contained"
-                        startIcon={<PictureAsPdfOutlinedIcon />}
-                        disabled={!canDownloadPdf || shareBusy !== null}
-                        onClick={() => void handleDownloadPdf()}
-                      >
-                        {shareBusy === "pdf" ? "Saving…" : "PDF"}
-                      </Button>
-                    </span>
-                  </Tooltip>
-                </Box>
-
-                <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-                  {renderPreviewFrame({})}
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ display: "block", mt: 1 }}
-                  >
-                    {useHtmlPreview
-                      ? "Interactive HTML prototype — use expand for a full-screen review, then download PNG/PDF for the client."
-                      : canDownloadPng
-                        ? "Image preview — expand for full screen, or download PNG/PDF to send for approval."
-                        : "Waiting for a renderable preview."}
-                  </Typography>
-                </Box>
-
-                {selected.status === "approved" ? (
-                  <Box sx={{ px: { xs: 2, sm: 2.5 }, pb: 2.5 }}>
-                    <Alert
-                      severity={
-                        selected.wordpress_upload?.ok ||
-                        selected.wordpress_page_url
-                          ? "success"
-                          : selected.wordpress_upload?.status === "not_configured"
-                            ? "warning"
-                            : selected.wordpress_upload &&
-                                !selected.wordpress_upload.ok
-                              ? "error"
-                              : "success"
-                      }
-                      sx={{ mb: 1.5 }}
-                    >
-                      {selected.wordpress_upload?.ok ||
-                      selected.wordpress_page_url
-                        ? "Design approved and uploaded to WordPress."
-                        : selected.wordpress_custom_html ||
-                            selected.wordpress_package
-                          ? selected.wordpress_upload?.message ||
-                            "Design approved. WordPress package ready; auto-upload pending site credentials."
-                          : "Generating WordPress HTML/CSS/JS — refresh shortly."}
-                    </Alert>
-
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      {(selected.wordpress_page_url ||
-                        selected.wordpress_upload?.link) && (
-                        <Button
-                          variant="contained"
-                          component="a"
-                          href={
-                            selected.wordpress_page_url ||
-                            selected.wordpress_upload?.link ||
-                            undefined
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Open WordPress page
-                        </Button>
-                      )}
-                      {(selected.wordpress_edit_url ||
-                        selected.wordpress_upload?.editLink) && (
-                        <Button
-                          variant="outlined"
-                          component="a"
-                          href={
-                            selected.wordpress_edit_url ||
-                            selected.wordpress_upload?.editLink ||
-                            undefined
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Edit in WordPress
-                        </Button>
-                      )}
-                      {(selected.wordpress_custom_html ||
-                        selected.wordpress_package?.custom_html) && (
-                        <Button
-                          variant="text"
-                          startIcon={<DownloadOutlinedIcon />}
-                          onClick={() =>
-                            downloadTextFile(
-                              "wordpress-custom-html.html",
-                              selected.wordpress_custom_html ||
-                                selected.wordpress_package?.custom_html ||
-                                "",
-                              "text/html",
-                            )
-                          }
-                        >
-                          WordPress HTML
-                        </Button>
-                      )}
-                      {(selected.production_html ||
-                        selected.wordpress_package?.html) && (
-                        <Button
-                          variant="text"
-                          onClick={() =>
-                            downloadTextFile(
-                              "index.html",
-                              selected.production_html ||
-                                selected.wordpress_package?.html ||
-                                "",
-                              "text/html",
-                            )
-                          }
-                        >
-                          index.html
-                        </Button>
-                      )}
-                      {(selected.production_css ||
-                        selected.wordpress_package?.css) && (
-                        <Button
-                          variant="text"
-                          onClick={() =>
-                            downloadTextFile(
-                              "style.css",
-                              selected.production_css ||
-                                selected.wordpress_package?.css ||
-                                "",
-                              "text/css",
-                            )
-                          }
-                        >
-                          style.css
-                        </Button>
-                      )}
-                      {(selected.production_javascript ||
-                        selected.wordpress_package?.javascript) && (
-                        <Button
-                          variant="text"
-                          onClick={() =>
-                            downloadTextFile(
-                              "script.js",
-                              selected.production_javascript ||
-                                selected.wordpress_package?.javascript ||
-                                "",
-                              "text/javascript",
-                            )
-                          }
-                        >
-                          script.js
-                        </Button>
-                      )}
-                    </Stack>
-                  </Box>
-                ) : null}
-
-                {selected.decision_feedback ? (
-                  <Box sx={{ px: { xs: 2, sm: 2.5 }, pb: 2.5 }}>
-                    <Alert severity="warning">
-                      Feedback: {selected.decision_feedback}
-                    </Alert>
-                  </Box>
-                ) : null}
-              </Paper>
-            ) : null}
-          </Stack>
+          {AGENT_COLUMNS.map((provider) => (
+            <DesignAgentBox
+              key={provider}
+              provider={provider}
+              item={batch.byProvider[provider] ?? null}
+              busy={busy}
+              shareBusy={shareBusy}
+              onApprove={(item) => {
+                setSelectedId(item.id);
+                setApproveOpen(true);
+              }}
+              onReject={(item) => {
+                setSelectedId(item.id);
+                setRejectOpen(true);
+              }}
+              onDownloadPng={handleDownloadPng}
+              onDownloadPdf={handleDownloadPdf}
+              onRefresh={load}
+              onNotice={(message) => setNotice(message)}
+              onError={(message) => setShareError(message)}
+            />
+          ))}
         </Box>
       ) : null}
 
@@ -964,85 +1372,6 @@ export function DesignReviewView({ mode }: Props) {
             No, reject design
           </Button>
         </DialogActions>
-      </Dialog>
-
-      <Dialog
-        open={fullscreenOpen}
-        onClose={() => setFullscreenOpen(false)}
-        fullScreen
-        PaperProps={{
-          sx: {
-            bgcolor: "background.default",
-            display: "flex",
-            flexDirection: "column",
-          },
-        }}
-      >
-        <Box
-          sx={{
-            px: 2,
-            py: 1.25,
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            borderBottom: 1,
-            borderColor: "divider",
-            bgcolor: "background.paper",
-          }}
-        >
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="subtitle1" fontWeight={700} noWrap>
-              {displayTitle}
-            </Typography>
-            {agentInfo ? (
-              <Typography variant="caption" color="primary.main" fontWeight={700} noWrap>
-                {agentInfo.summary}
-              </Typography>
-            ) : null}
-          </Box>
-          <ToggleButtonGroup
-            exclusive
-            size="small"
-            value={viewport}
-            onChange={(_, v) => {
-              if (v) setViewport(v);
-            }}
-          >
-            <ToggleButton value="desktop">Desktop</ToggleButton>
-            <ToggleButton value="mobile">Mobile</ToggleButton>
-          </ToggleButtonGroup>
-          <Tooltip title="Download PNG">
-            <span>
-              <IconButton
-                disabled={!canDownloadPng || shareBusy !== null}
-                onClick={() => void handleDownloadPng()}
-                aria-label="Download PNG"
-              >
-                <ImageOutlinedIcon />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title="Download PDF">
-            <span>
-              <IconButton
-                disabled={!canDownloadPdf || shareBusy !== null}
-                onClick={() => void handleDownloadPdf()}
-                aria-label="Download PDF"
-              >
-                <PictureAsPdfOutlinedIcon />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <IconButton
-            onClick={() => setFullscreenOpen(false)}
-            aria-label="Exit full screen"
-          >
-            <CloseFullscreenOutlinedIcon />
-          </IconButton>
-        </Box>
-        <Box sx={{ flex: 1, minHeight: 0, p: { xs: 0, sm: 1.5 } }}>
-          {renderPreviewFrame({ fullscreen: true })}
-        </Box>
       </Dialog>
     </Stack>
   );
