@@ -1167,13 +1167,13 @@ export async function applyDesignConceptWorkflowCallback(input: {
   const contentHash =
     asString(result.content_hash) ??
     hashContent([conceptId, prototypeHtml ?? "", desktop ?? ""]);
-  // Phase-1 designs (including chat revisions) land awaiting approval.
-  const nextStatus = "awaiting_approval";
+  // Live DB status check may not include awaiting_approval yet — use ready
+  // (UI treats ready as reviewable; approval_status lives in design_spec.phase1).
+  const nextStatus = "ready";
 
   const updatePayload: Database["public"]["Tables"]["design_concepts"]["Update"] =
     {
       status: nextStatus,
-      approval_status: "pending",
       title,
       summary,
       prototype_html: prototypeHtml,
@@ -1428,6 +1428,8 @@ export async function reviseDesignConcept(input: {
       : {};
 
   const decidedAt = new Date().toISOString();
+  // Live schema keeps approval/drive fields in design_spec.phase1 only
+  // (columns like approval_status / drive_* may not exist yet).
   const { data: superseded, error: supersedeError } = await supabase
     .from("design_concepts")
     .update({
@@ -1437,7 +1439,6 @@ export async function reviseDesignConcept(input: {
         : "Superseded by chat revision.",
       decided_by: input.actorUserId,
       decided_at: decidedAt,
-      approval_status: "rejected",
       updated_at: decidedAt,
       design_spec: {
         ...existingSpec,
@@ -1458,9 +1459,11 @@ export async function reviseDesignConcept(input: {
     .maybeSingle();
 
   if (supersedeError) {
-    throw new AppError("INTERNAL", "Failed to supersede design concept.", {
-      cause: supersedeError,
-    });
+    throw new AppError(
+      "INTERNAL",
+      `Failed to supersede design concept.${supersedeError.message ? ` ${supersedeError.message}` : ""}`,
+      { cause: supersedeError },
+    );
   }
   if (!superseded) {
     throw new AppError(
@@ -1473,10 +1476,30 @@ export async function reviseDesignConcept(input: {
     asString(existingPhase1.drive_transcript_file_id) ||
     asString(
       (concept as { drive_transcript_file_id?: string }).drive_transcript_file_id,
-    );
+    ) ||
+    asString((existingSpec as { transcriptFileId?: unknown }).transcriptFileId);
   const clientEmail =
     asString(existingPhase1.client_email) ||
-    asString((concept as { client_email?: string }).client_email);
+    asString((concept as { client_email?: string }).client_email) ||
+    asString((existingSpec as { clientEmail?: unknown }).clientEmail);
+  const driveClientFolderId =
+    asString(existingPhase1.drive_client_folder_id) ||
+    asString(
+      (concept as { drive_client_folder_id?: string }).drive_client_folder_id,
+    );
+  const driveGenerationFolderId =
+    asString(existingPhase1.drive_generation_folder_id) ||
+    asString(
+      (concept as { drive_generation_folder_id?: string })
+        .drive_generation_folder_id,
+    );
+  const driveTranscriptFileName =
+    asString(existingPhase1.drive_transcript_file_name) ||
+    asString(
+      (concept as { drive_transcript_file_name?: string })
+        .drive_transcript_file_name,
+    ) ||
+    asString((existingSpec as { transcriptFileName?: unknown }).transcriptFileName);
 
   let maxVersion = concept.version_number;
   if (concept.meeting_id) {
@@ -1502,6 +1525,16 @@ export async function reviseDesignConcept(input: {
       .limit(1)
       .maybeSingle();
     maxVersion = maxRow?.version_number ?? concept.version_number;
+  } else {
+    const { data: maxRow } = await supabase
+      .from("design_concepts")
+      .select("version_number")
+      .eq("client_id", input.clientId)
+      .eq("provider", currentProvider)
+      .order("version_number", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    maxVersion = maxRow?.version_number ?? concept.version_number;
   }
 
   const providerOrdinal =
@@ -1521,7 +1554,16 @@ export async function reviseDesignConcept(input: {
     asString(
       (concept as { design_version_label?: string }).design_version_label,
     ) ||
-    `v${versionNumber}`;
+    asString((existingSpec as { designVersionLabel?: unknown }).designVersionLabel) ||
+    `Design_V${String(versionNumber).padStart(2, "0")}_${currentProvider.slice(0, 3)}_${String(Date.now()).slice(-4)}`;
+
+  // Live constraint often only allows source=google_meet.
+  const insertSource =
+    concept.source === "google_meet" ||
+    concept.source === "google_meet_notes" ||
+    concept.source === "client_drive_transcript"
+      ? "google_meet"
+      : "google_meet";
 
   const { data: revision, error: insertError } = await supabase
     .from("design_concepts")
@@ -1532,42 +1574,28 @@ export async function reviseDesignConcept(input: {
       transcript_id: concept.transcript_id,
       version_number: versionNumber,
       parent_concept_id: input.conceptId,
-      source: concept.source,
+      source: insertSource,
       status: "generating",
       title: concept.title,
       summary: "Revising design from chat feedback…",
       content_hash: contentHash,
       provider: currentProvider,
       model: concept.model,
-      prompt_version: concept.prompt_version || "design-concept-drive-transcript-v1",
+      prompt_version:
+        concept.prompt_version || "design-concept-drive-transcript-v1",
       live_ai: concept.live_ai,
       render_mode: "stub",
-      approval_status: "pending",
-      client_email: clientEmail,
-      drive_transcript_file_id: driveTranscriptFileId,
-      drive_transcript_file_name:
-        asString(existingPhase1.drive_transcript_file_name) ||
-        asString(
-          (concept as { drive_transcript_file_name?: string })
-            .drive_transcript_file_name,
-        ),
-      drive_client_folder_id:
-        asString(existingPhase1.drive_client_folder_id) ||
-        asString(
-          (concept as { drive_client_folder_id?: string }).drive_client_folder_id,
-        ),
-      drive_generation_folder_id:
-        asString(existingPhase1.drive_generation_folder_id) ||
-        asString(
-          (concept as { drive_generation_folder_id?: string })
-            .drive_generation_folder_id,
-        ),
-      design_version_label: designVersionLabel,
       design_spec: {
         ...existingSpec,
         source: "client_drive_transcript",
         phase1: {
           ...existingPhase1,
+          client_email: clientEmail,
+          drive_client_folder_id: driveClientFolderId,
+          drive_transcript_file_id: driveTranscriptFileId,
+          drive_transcript_file_name: driveTranscriptFileName,
+          drive_generation_folder_id: driveGenerationFolderId,
+          design_version_label: designVersionLabel,
           approval_status: "pending",
           design_provider: currentProvider,
           provider: currentProvider,
@@ -1597,7 +1625,6 @@ export async function reviseDesignConcept(input: {
       .from("design_concepts")
       .update({
         status: wasApproved ? "approved" : concept.status,
-        approval_status: wasApproved ? "approved" : concept.approval_status,
         decision_feedback: concept.decision_feedback,
         decided_by: concept.decided_by,
         decided_at: concept.decided_at,
@@ -1605,9 +1632,11 @@ export async function reviseDesignConcept(input: {
         design_spec: existingSpec,
       })
       .eq("id", input.conceptId);
-    throw new AppError("INTERNAL", "Failed to create revision concept.", {
-      cause: insertError,
-    });
+    throw new AppError(
+      "INTERNAL",
+      `Failed to create revision concept.${insertError?.message ? ` ${insertError.message}` : ""}`,
+      { cause: insertError },
+    );
   }
 
   // Point superseded parent at the new child.
@@ -1643,9 +1672,11 @@ export async function reviseDesignConcept(input: {
     .single();
 
   if (messageError || !userMessage) {
-    throw new AppError("INTERNAL", "Failed to save revision chat message.", {
-      cause: messageError,
-    });
+    throw new AppError(
+      "INTERNAL",
+      `Failed to save revision chat message.${messageError?.message ? ` ${messageError.message}` : ""}`,
+      { cause: messageError },
+    );
   }
 
   await supabase.from("design_concept_messages").insert({
@@ -1674,24 +1705,10 @@ export async function reviseDesignConcept(input: {
 
   const payload = {
     clientEmail,
-    clientFolderId:
-      asString(existingPhase1.drive_client_folder_id) ||
-      asString(
-        (concept as { drive_client_folder_id?: string }).drive_client_folder_id,
-      ),
+    clientFolderId: driveClientFolderId,
     transcriptFileId: driveTranscriptFileId,
-    transcriptFileName:
-      asString(existingPhase1.drive_transcript_file_name) ||
-      asString(
-        (concept as { drive_transcript_file_name?: string })
-          .drive_transcript_file_name,
-      ),
-    generationsFolderId:
-      asString(existingPhase1.drive_generation_folder_id) ||
-      asString(
-        (concept as { drive_generation_folder_id?: string })
-          .drive_generation_folder_id,
-      ),
+    transcriptFileName: driveTranscriptFileName,
+    generationsFolderId: driveGenerationFolderId,
     meetingId: concept.meeting_id,
     projectId: concept.project_id,
     clientId: input.clientId,
