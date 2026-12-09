@@ -1430,7 +1430,35 @@ export async function reviseDesignConcept(input: {
   const decidedAt = new Date().toISOString();
   // Live schema keeps approval/drive fields in design_spec.phase1 only
   // (columns like approval_status / drive_* may not exist yet).
-  const { data: superseded, error: supersedeError } = await supabase
+  // Do not filter content_hash in PostgREST — hashes contain ":" and can
+  // break eq filters. Hash was already verified in JS above.
+  // Strip heavy WordPress package blobs from the supersede write to avoid
+  // oversized JSON payloads on approved concepts.
+  const lightPhase1: Record<string, unknown> = { ...existingPhase1 };
+  delete lightPhase1.wordpress_package;
+  delete lightPhase1.production_html;
+  delete lightPhase1.production_css;
+  delete lightPhase1.production_javascript;
+  delete lightPhase1.wordpress_custom_html;
+
+  const supersedeSpec = {
+    ...existingSpec,
+    phase1: {
+      ...lightPhase1,
+      approval_status: "rejected",
+      superseded_by_revision: true,
+      regenerate_requested: true,
+      next_provider: null,
+      previous_provider: currentProvider,
+      wordpress_package: null,
+      production_html: null,
+      production_css: null,
+      production_javascript: null,
+      wordpress_custom_html: null,
+    },
+  };
+
+  const { data: supersededRows, error: supersedeError } = await supabase
     .from("design_concepts")
     .update({
       status: "rejected",
@@ -1440,23 +1468,11 @@ export async function reviseDesignConcept(input: {
       decided_by: input.actorUserId,
       decided_at: decidedAt,
       updated_at: decidedAt,
-      design_spec: {
-        ...existingSpec,
-        phase1: {
-          ...existingPhase1,
-          approval_status: "rejected",
-          superseded_by_revision: true,
-          regenerate_requested: true,
-          next_provider: null,
-          previous_provider: currentProvider,
-        },
-      },
+      design_spec: supersedeSpec,
     })
     .eq("id", input.conceptId)
-    .eq("content_hash", input.expectedContentHash)
     .in("status", ["ready", "awaiting_approval", "approved"])
-    .select("*")
-    .maybeSingle();
+    .select("*");
 
   if (supersedeError) {
     throw new AppError(
@@ -1465,10 +1481,13 @@ export async function reviseDesignConcept(input: {
       { cause: supersedeError },
     );
   }
+  const superseded = Array.isArray(supersededRows)
+    ? supersededRows[0] ?? null
+    : supersededRows;
   if (!superseded) {
     throw new AppError(
       "CONFLICT",
-      "Revision not applied (already changed or hash mismatch).",
+      "Revision not applied (concept was already changed). Refresh and try again.",
     );
   }
 
@@ -1639,19 +1658,15 @@ export async function reviseDesignConcept(input: {
     );
   }
 
-  // Point superseded parent at the new child.
+  // Point superseded parent at the new child (keep payload light).
   await supabase
     .from("design_concepts")
     .update({
       design_spec: {
-        ...existingSpec,
+        ...supersedeSpec,
         phase1: {
-          ...existingPhase1,
-          approval_status: "rejected",
-          superseded_by_revision: true,
+          ...(supersedeSpec.phase1 as Record<string, unknown>),
           superseded_by: revision.id,
-          regenerate_requested: true,
-          previous_provider: currentProvider,
         },
       },
       updated_at: new Date().toISOString(),
