@@ -12,7 +12,7 @@ import { htmlToElementor } from "@/lib/wordpress/htmlToElementor";
 /**
  * n8n → WordPress inject.
  * Prefers AIWP Elementor endpoint; falls back to writing Elementor meta via
- * wp/v2/pages so "Edit with Elementor" works without breaking iframe publish.
+ * wp/v2/pages as native widgets (heading/button/image/text). No iframe embed.
  */
 const bodySchema = z.object({
   title: z.string().min(1).max(200),
@@ -263,7 +263,7 @@ export async function POST(request: Request) {
 export async function GET() {
   return jsonOk({
     service: "wordpress-inject-page",
-    note: "POST signed approved HTML → Elementor canvas sections (layout-preserving edits).",
+    note: "POST signed approved HTML → native Elementor widgets (Edit with Elementor).",
     headers: [SIGNATURE_HEADER, TIMESTAMP_HEADER],
   });
 }
