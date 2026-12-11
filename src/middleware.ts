@@ -112,16 +112,19 @@ export async function middleware(request: NextRequest) {
   let role: string | null =
     access && access.status === "ready" ? access.role : null;
   if (!access || access.status === "unavailable") {
-    const profileResult = await withTimeout(
-      supabase
-        .from("profiles")
-        .select("role,is_active")
-        .eq("user_id", user.id)
-        .maybeSingle(),
+    const profileResult = await withTimeout<{
+      data: { role?: string | null; is_active?: boolean | null } | null;
+    }>(
+      (async () =>
+        supabase
+          .from("profiles")
+          .select("role,is_active")
+          .eq("user_id", user.id)
+          .maybeSingle())(),
       1500,
     );
     const profile = profileResult?.data;
-    role = profile?.is_active ? profile.role : null;
+    role = profile?.is_active ? profile.role ?? null : null;
   }
 
   if (pathname === "/login" || pathname === "/register") {
