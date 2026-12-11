@@ -17,6 +17,8 @@ import {
   TextField,
   ToggleButton,
   CircularProgress,
+  LinearProgress,
+  Skeleton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
@@ -265,11 +267,17 @@ function PreviewFrame(props: {
     item,
     viewport,
   );
+  const generating = isGeneratingStatus(item.status);
   const frameHeight = fullscreen
     ? "100%"
     : viewport === "mobile"
       ? { xs: 360, md: 420 }
       : { xs: 320, md: 400 };
+  const skeletonHeight = fullscreen
+    ? "70%"
+    : viewport === "mobile"
+      ? 360
+      : 320;
 
   return (
     <Box
@@ -309,6 +317,7 @@ function PreviewFrame(props: {
           }}
         >
           <iframe
+            key={`${item.id}-${item.status}-${item.content_hash || ""}-${htmlPreview.length}`}
             title={`${DESIGN_PROVIDER_LABEL[conceptProvider(item) || "anthropic"]} ${viewport} HTML prototype`}
             srcDoc={htmlPreview}
             sandbox="allow-scripts"
@@ -324,6 +333,7 @@ function PreviewFrame(props: {
       ) : previewUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          key={`${item.id}-${previewUrl}`}
           src={previewUrl}
           alt={`${viewport} design preview`}
           style={{
@@ -334,11 +344,56 @@ function PreviewFrame(props: {
             objectFit: "contain",
           }}
         />
+      ) : generating ? (
+        <Stack
+          spacing={1.5}
+          sx={{ width: "100%", p: { xs: 2, sm: 2.5 } }}
+          alignItems="stretch"
+        >
+          <LinearProgress />
+          <Skeleton
+            variant="rounded"
+            animation="wave"
+            height={skeletonHeight}
+            sx={{ bgcolor: "action.hover" }}
+          />
+          <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
+            <CircularProgress size={16} />
+            <Typography variant="body2" color="text.secondary">
+              Generating preview…
+            </Typography>
+          </Stack>
+        </Stack>
       ) : (
         <Typography sx={{ p: 4 }} color="text.secondary" align="center">
           Preview not ready yet ({item.status}).
         </Typography>
       )}
+
+      {generating && (useHtmlPreview || previewUrl) ? (
+        <Box
+          sx={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 1.5,
+            bgcolor: "rgba(15, 23, 42, 0.45)",
+            backdropFilter: "blur(2px)",
+            px: 2,
+          }}
+        >
+          <CircularProgress size={28} sx={{ color: "common.white" }} />
+          <Box sx={{ width: "min(280px, 80%)" }}>
+            <LinearProgress color="inherit" sx={{ color: "common.white" }} />
+          </Box>
+          <Typography variant="body2" sx={{ color: "common.white" }} align="center">
+            Updating design… preview refreshes automatically
+          </Typography>
+        </Box>
+      ) : null}
     </Box>
   );
 }
@@ -408,11 +463,13 @@ function DesignAgentBox(props: {
   }, [chatMessages, chatSending]);
 
   React.useEffect(() => {
-    if (!fullscreenOpen || !item || !isGeneratingStatus(item.status)) return;
+    if (!item || !isGeneratingStatus(item.status)) return;
     const timer = window.setInterval(() => {
       void onRefresh({ quiet: true }).catch(() => undefined);
-      void loadChat(item.id).catch(() => undefined);
-    }, 8000);
+      if (fullscreenOpen) {
+        void loadChat(item.id).catch(() => undefined);
+      }
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [fullscreenOpen, item, onRefresh, loadChat]);
 
@@ -448,7 +505,7 @@ function DesignAgentBox(props: {
           "Revision started. The same AI agent is updating this design.",
       );
       await onRefresh({ quiet: true });
-      for (const delay of [8000, 20000, 45000]) {
+      for (const delay of [3000, 7000, 14000, 25000, 45000]) {
         window.setTimeout(() => {
           void onRefresh({ quiet: true }).catch(() => undefined);
         }, delay);
@@ -470,12 +527,20 @@ function DesignAgentBox(props: {
           p: 2.5,
           minHeight: 320,
           display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
+          flexDirection: "column",
+          gap: 1.5,
         }}
       >
-        <Stack spacing={1} alignItems="center">
-          <Typography variant="h6">{label}</Typography>
+        <Typography variant="h6">{label}</Typography>
+        <LinearProgress />
+        <Skeleton
+          variant="rounded"
+          animation="wave"
+          height={240}
+          sx={{ bgcolor: "action.hover" }}
+        />
+        <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
+          <CircularProgress size={16} />
           <Typography variant="body2" color="text.secondary" align="center">
             Waiting for {label} design concept…
           </Typography>
@@ -536,7 +601,13 @@ function DesignAgentBox(props: {
                   label={`Approval: ${item.approval_status || "pending"}`}
                   variant="outlined"
                 />
+                {isGeneratingStatus(item.status) ? (
+                  <Chip size="small" color="info" label="Processing…" />
+                ) : null}
               </Stack>
+              {isGeneratingStatus(item.status) ? (
+                <LinearProgress sx={{ mt: 1.25, borderRadius: 1 }} />
+              ) : null}
               <Stack
                 direction="row"
                 spacing={1.5}
@@ -1170,6 +1241,22 @@ export function DesignReviewView({ mode }: Props) {
 
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const batch = React.useMemo(() => pickParallelBatch(items), [items]);
+  const anyGenerating = React.useMemo(
+    () =>
+      AGENT_COLUMNS.some((provider) => {
+        const concept = batch.byProvider[provider];
+        return concept ? isGeneratingStatus(concept.status) : false;
+      }) || items.some((item) => isGeneratingStatus(item.status)),
+    [batch.byProvider, items],
+  );
+
+  React.useEffect(() => {
+    if (!anyGenerating) return;
+    const timer = window.setInterval(() => {
+      void load({ quiet: true }).catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [anyGenerating, load]);
 
   const decide = async (decision: "approved" | "rejected") => {
     if (!selected?.content_hash) return;
