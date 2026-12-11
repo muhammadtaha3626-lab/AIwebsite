@@ -286,6 +286,123 @@ function hydrateDesignConceptRow(
   };
 }
 
+/**
+ * Finish generating revisions that are actually simple rename/add-nav edits.
+ * Prevents the Design Review UI from spinning forever when Cursor queue lags.
+ */
+async function recoverStuckSurgicalRevisions(
+  rows: DesignConceptRow[],
+): Promise<DesignConceptRow[]> {
+  const supabase = getSupabaseServiceClient();
+  const out: DesignConceptRow[] = [];
+
+  for (const row of rows) {
+    if (!["generating", "queued", "rendering"].includes(row.status)) {
+      out.push(row);
+      continue;
+    }
+
+    const spec =
+      row.design_spec && typeof row.design_spec === "object"
+        ? (row.design_spec as Record<string, unknown>)
+        : {};
+    const phase1 =
+      spec.phase1 && typeof spec.phase1 === "object"
+        ? (spec.phase1 as Record<string, unknown>)
+        : {};
+    const feedback = asString(phase1.rejection_feedback);
+    if (!feedback) {
+      out.push(row);
+      continue;
+    }
+
+    let html = asString(row.prototype_html);
+    let desktop = asString(row.desktop_preview_data_url);
+    let mobile = asString(row.mobile_preview_data_url);
+    let renderMode = row.render_mode;
+    if (!html && row.parent_concept_id) {
+      const { data: parent } = await supabase
+        .from("design_concepts")
+        .select(
+          "prototype_html,desktop_preview_data_url,mobile_preview_data_url,render_mode",
+        )
+        .eq("id", row.parent_concept_id)
+        .maybeSingle();
+      html = asString(parent?.prototype_html);
+      desktop = desktop || asString(parent?.desktop_preview_data_url);
+      mobile = mobile || asString(parent?.mobile_preview_data_url);
+      renderMode = renderMode || parent?.render_mode || "live";
+    }
+    if (!html) {
+      out.push(row);
+      continue;
+    }
+
+    const surgical = applySurgicalHtmlRevision(html, feedback);
+    if (!surgical.applied || !surgical.html) {
+      out.push(row);
+      continue;
+    }
+
+    const readyAt = new Date().toISOString();
+    const nextHash = hashContent([row.id, surgical.html, feedback, readyAt]);
+    const { data: readyRow } = await supabase
+      .from("design_concepts")
+      .update({
+        status: "ready",
+        summary: surgical.summary,
+        prototype_html: surgical.html,
+        desktop_preview_data_url: desktop,
+        mobile_preview_data_url: mobile,
+        render_mode: renderMode || "live",
+        live_ai: true,
+        content_hash: nextHash,
+        error_message: null,
+        updated_at: readyAt,
+        design_spec: {
+          ...spec,
+          phase1: {
+            ...phase1,
+            approval_status: "pending",
+            regenerate_requested: false,
+            cursor_revision_pending: false,
+            surgical_local: true,
+            surgical_summary: surgical.summary,
+            unstuck_at: readyAt,
+          },
+        },
+      })
+      .eq("id", row.id)
+      .in("status", ["generating", "queued", "rendering"])
+      .select("*")
+      .maybeSingle();
+
+    if (readyRow) {
+      if (row.parent_concept_id && row.client_id) {
+        try {
+          await supabase.from("design_concept_messages").insert({
+            concept_id: row.parent_concept_id,
+            client_id: row.client_id,
+            role: "assistant",
+            body: `${surgical.summary} Please review the updated preview.`,
+            revision_concept_id: row.id,
+            created_by: null,
+          });
+        } catch {
+          // Chat table may be unavailable; concept update still counts.
+        }
+      }
+      out.push(
+        hydrateDesignConceptRow(readyRow as DesignConceptRow) as DesignConceptRow,
+      );
+    } else {
+      out.push(row);
+    }
+  }
+
+  return out;
+}
+
 export async function listDesignConcepts(input: {
   clientId?: string;
   limit?: number;
@@ -307,9 +424,10 @@ export async function listDesignConcepts(input: {
       cause: error,
     });
   }
-  return ((data ?? []) as DesignConceptRow[]).map((row) =>
+  const rows = ((data ?? []) as DesignConceptRow[]).map((row) =>
     hydrateDesignConceptRow(row),
   ) as DesignConceptRow[];
+  return recoverStuckSurgicalRevisions(rows);
 }
 
 export async function getDesignConcept(
