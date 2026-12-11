@@ -83,13 +83,16 @@ export async function POST(request: Request, { params }: Params) {
       messages: result.messages,
       triggered: result.triggered,
       wasApproved: result.wasApproved,
-      notice: result.wasApproved
-        ? result.triggered
-          ? "Revision started. Design moved back to pending approval. Refresh when the AI finishes."
-          : "Revision saved and design moved to pending, but n8n did not accept the regenerate webhook."
-        : result.triggered
-          ? "Revision started. The same AI agent is updating this design."
-          : "Revision saved, but n8n did not accept the regenerate webhook.",
+      notice:
+        result.revisionConcept.status === "ready"
+          ? "Design updated. The preview should show your change now."
+          : result.wasApproved
+            ? result.triggered
+              ? "Revision started. Design moved back to pending approval."
+              : "Revision saved and design moved to pending, but the regenerate webhook failed."
+            : result.triggered
+              ? "Revision started. The same AI agent is updating this design."
+              : "Revision saved, but the regenerate webhook failed.",
     });
   } catch (error) {
     return jsonError(error);

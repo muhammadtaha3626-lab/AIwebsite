@@ -213,6 +213,9 @@ function pickParallelBatch(items: DesignConcept[]): {
       const aR = activeConceptRank(a.status);
       const bR = activeConceptRank(b.status);
       if (aR !== bR) return bR - aR;
+      if ((b.version_number || 0) !== (a.version_number || 0)) {
+        return (b.version_number || 0) - (a.version_number || 0);
+      }
       return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
     });
     byProvider[provider] = candidates[0];
@@ -408,6 +411,7 @@ function DesignAgentBox(props: {
   onDownloadPng: (item: DesignConcept, viewport: "desktop" | "mobile") => void;
   onDownloadPdf: (item: DesignConcept, viewport: "desktop" | "mobile") => void;
   onRefresh: (options?: { quiet?: boolean }) => Promise<void>;
+  onConceptUpdated?: (concept: DesignConcept) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -421,6 +425,7 @@ function DesignAgentBox(props: {
     onDownloadPng,
     onDownloadPdf,
     onRefresh,
+    onConceptUpdated,
     onNotice,
     onError,
   } = props;
@@ -497,17 +502,26 @@ function DesignAgentBox(props: {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error?.message ?? "Revision failed");
+      if (body.item) {
+        onConceptUpdated?.(body.item as DesignConcept);
+      }
       if (Array.isArray(body.messages)) {
         setChatMessages(body.messages as DesignChatMessage[]);
       }
       onNotice(
         body.notice ??
-          "Revision started. The same AI agent is updating this design.",
+          (body.item?.status === "ready"
+            ? "Design updated. Review the new preview."
+            : "Revision started. The same AI agent is updating this design."),
       );
       await onRefresh({ quiet: true });
-      for (const delay of [3000, 7000, 14000, 25000, 45000]) {
+      // Fast follow-up polls so surgical / AI updates appear without reload.
+      for (const delay of [1200, 3000, 6000, 12000, 20000, 35000]) {
         window.setTimeout(() => {
           void onRefresh({ quiet: true }).catch(() => undefined);
+          if (fullscreenOpen && (body.item?.id || item.id)) {
+            void loadChat(String(body.item?.id || item.id)).catch(() => undefined);
+          }
         }, delay);
       }
     } catch (e) {
@@ -1241,6 +1255,20 @@ export function DesignReviewView({ mode }: Props) {
 
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const batch = React.useMemo(() => pickParallelBatch(items), [items]);
+
+  const upsertConcept = React.useCallback((concept: DesignConcept) => {
+    setItems((prev) => {
+      const idx = prev.findIndex((row) => row.id === concept.id);
+      if (idx >= 0) {
+        const next = prev.slice();
+        next[idx] = { ...next[idx], ...concept };
+        return next;
+      }
+      return [concept, ...prev];
+    });
+    setSelectedId(concept.id);
+  }, []);
+
   const anyGenerating = React.useMemo(
     () =>
       AGENT_COLUMNS.some((provider) => {
@@ -1406,6 +1434,7 @@ export function DesignReviewView({ mode }: Props) {
               onDownloadPng={handleDownloadPng}
               onDownloadPdf={handleDownloadPdf}
               onRefresh={load}
+              onConceptUpdated={upsertConcept}
               onNotice={(message) => setNotice(message)}
               onError={(message) => setShareError(message)}
             />

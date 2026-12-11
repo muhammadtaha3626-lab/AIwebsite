@@ -8,6 +8,7 @@ import {
   type DesignProvider,
 } from "@/lib/design/providerRotation";
 import { getSupabaseServiceClient } from "@/lib/supabase/server";
+import { applySurgicalHtmlRevision } from "@/lib/design/surgicalHtmlRevision";
 import { isN8nConfigured, N8N_WEBHOOK_PATHS } from "@/lib/n8n/config";
 import { triggerWorkflowAsync } from "@/services/n8n/n8nIntegrationService";
 import type { Database } from "@/types/database";
@@ -1718,88 +1719,183 @@ export async function reviseDesignConcept(input: {
     process.env.N8N_BASE_URL?.replace(/\/$/, "") ||
     "https://n8n.bestechvision.com";
 
-  const payload = {
-    clientEmail,
-    clientFolderId: driveClientFolderId,
-    transcriptFileId: driveTranscriptFileId,
-    transcriptFileName: driveTranscriptFileName,
-    generationsFolderId: driveGenerationFolderId,
-    meetingId: concept.meeting_id,
-    projectId: concept.project_id,
-    clientId: input.clientId,
-    design_concept_id: revision.id,
-    regenerate: true,
-    forceRegenerate: true,
-    force_new_version: true,
-    create_if_missing: true,
-    designProvider: currentProvider,
-    previousProvider: currentProvider,
-    previousConceptId: input.conceptId,
-    parentConceptId: input.conceptId,
-    rejectionFeedback: message,
-    versionNumber,
-    contentHash,
-    designVersionLabel,
-    ...(prototypeHtml ? { previousPrototypeHtml: prototypeHtml, prototypeHtml } : {}),
-    ...(requirements ? { requirements } : {}),
-    ...(asString(concept.title) ? { title: asString(concept.title) } : {}),
-    ...(asString(concept.model) ? { model: asString(concept.model) } : {}),
-    appBaseUrl:
-      process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
-      process.env.APP_BASE_URL?.replace(/\/$/, "") ||
-      null,
-  };
+  const surgical = prototypeHtml
+    ? applySurgicalHtmlRevision(prototypeHtml, message)
+    : { html: "", applied: false, summary: "No HTML to revise." };
 
   let triggered = false;
-  if (payload.clientEmail && payload.clientFolderId && payload.transcriptFileId) {
-    try {
-      const packRes = await fetch(
-        `${webhookBase}/webhook/${N8N_WEBHOOK_PATHS.transcriptToWebsiteDesign}`,
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "ngrok-skip-browser-warning": "true",
-          },
-          body: JSON.stringify(payload),
+  let localApplied = false;
+  let revisionRow = revision as DesignConceptRow;
+
+  if (surgical.applied && surgical.html) {
+    const readyAt = new Date().toISOString();
+    const nextHash = hashContent([
+      revision.id,
+      surgical.html,
+      message,
+      readyAt,
+    ]);
+    const readyPhase1 = {
+      ...existingPhase1,
+      client_email: clientEmail,
+      drive_client_folder_id: driveClientFolderId,
+      drive_transcript_file_id: driveTranscriptFileId,
+      drive_transcript_file_name: driveTranscriptFileName,
+      drive_generation_folder_id: driveGenerationFolderId,
+      design_version_label: designVersionLabel,
+      approval_status: "pending",
+      design_provider: currentProvider,
+      provider: currentProvider,
+      parent_concept_id: input.conceptId,
+      revision_of: input.conceptId,
+      rejection_feedback: message,
+      regenerate_requested: false,
+      superseded_by_revision: false,
+      surgical_local: true,
+      surgical_summary: surgical.summary,
+    };
+    const { data: readyRow } = await supabase
+      .from("design_concepts")
+      .update({
+        status: "ready",
+        summary: surgical.summary,
+        prototype_html: surgical.html,
+        desktop_preview_data_url: concept.desktop_preview_data_url,
+        mobile_preview_data_url: concept.mobile_preview_data_url,
+        render_mode: concept.render_mode || "live",
+        live_ai: true,
+        content_hash: nextHash,
+        error_message: null,
+        updated_at: readyAt,
+        design_spec: {
+          ...existingSpec,
+          source: "client_drive_transcript",
+          phase1: readyPhase1,
         },
-      );
-      triggered = packRes.ok;
-      if (!triggered) {
-        const errText = await packRes.text().catch(() => "");
+      })
+      .eq("id", revision.id)
+      .select("*")
+      .single();
+    if (readyRow) {
+      revisionRow = readyRow as DesignConceptRow;
+      localApplied = true;
+      triggered = true;
+      await supabase.from("design_concept_messages").insert({
+        concept_id: input.conceptId,
+        client_id: input.clientId,
+        role: "assistant",
+        body: `${surgical.summary} Please review the updated preview.`,
+        revision_concept_id: revision.id,
+        created_by: null,
+      });
+    }
+  }
+
+  if (!localApplied) {
+    // Keep prior HTML visible while the slower AI pipeline runs.
+    if (prototypeHtml) {
+      await supabase
+        .from("design_concepts")
+        .update({
+          prototype_html: prototypeHtml,
+          desktop_preview_data_url: concept.desktop_preview_data_url,
+          mobile_preview_data_url: concept.mobile_preview_data_url,
+          summary: "AI is applying your change…",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", revision.id);
+    }
+
+    const payload = {
+      clientEmail,
+      clientFolderId: driveClientFolderId,
+      transcriptFileId: driveTranscriptFileId,
+      transcriptFileName: driveTranscriptFileName,
+      generationsFolderId: driveGenerationFolderId,
+      meetingId: concept.meeting_id,
+      projectId: concept.project_id,
+      clientId: input.clientId,
+      design_concept_id: revision.id,
+      regenerate: true,
+      forceRegenerate: true,
+      force_new_version: true,
+      create_if_missing: true,
+      skipParallelFanout: true,
+      revisionMode: "surgical",
+      designProvider: currentProvider,
+      previousProvider: currentProvider,
+      previousConceptId: input.conceptId,
+      parentConceptId: input.conceptId,
+      rejectionFeedback: message,
+      versionNumber,
+      contentHash,
+      designVersionLabel,
+      ...(prototypeHtml
+        ? { previousPrototypeHtml: prototypeHtml, prototypeHtml }
+        : {}),
+      ...(requirements ? { requirements } : {}),
+      ...(asString(concept.title) ? { title: asString(concept.title) } : {}),
+      ...(asString(concept.model) ? { model: asString(concept.model) } : {}),
+      appBaseUrl:
+        process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
+        process.env.APP_BASE_URL?.replace(/\/$/, "") ||
+        null,
+    };
+
+    if (
+      payload.clientEmail &&
+      payload.clientFolderId &&
+      payload.transcriptFileId
+    ) {
+      try {
+        const packRes = await fetch(
+          `${webhookBase}/webhook/${N8N_WEBHOOK_PATHS.transcriptToWebsiteDesign}`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "ngrok-skip-browser-warning": "true",
+            },
+            body: JSON.stringify(payload),
+          },
+        );
+        triggered = packRes.ok;
+        if (!triggered) {
+          const errText = await packRes.text().catch(() => "");
+          await supabase
+            .from("design_concepts")
+            .update({
+              status: "failed",
+              error_message: `n8n revise webhook failed (${packRes.status}): ${errText.slice(0, 300)}`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", revision.id);
+        }
+      } catch (err) {
         await supabase
           .from("design_concepts")
           .update({
             status: "failed",
-            error_message: `n8n revise webhook failed (${packRes.status}): ${errText.slice(0, 300)}`,
+            error_message:
+              err instanceof Error
+                ? err.message.slice(0, 500)
+                : "n8n revise webhook failed",
             updated_at: new Date().toISOString(),
           })
           .eq("id", revision.id);
+        triggered = false;
       }
-    } catch (err) {
+    } else {
       await supabase
         .from("design_concepts")
         .update({
           status: "failed",
           error_message:
-            err instanceof Error
-              ? err.message.slice(0, 500)
-              : "n8n revise webhook failed",
+            "Missing Drive transcript metadata required to revise this design.",
           updated_at: new Date().toISOString(),
         })
         .eq("id", revision.id);
-      triggered = false;
     }
-  } else {
-    await supabase
-      .from("design_concepts")
-      .update({
-        status: "failed",
-        error_message:
-          "Missing Drive transcript metadata required to revise this design.",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", revision.id);
   }
 
   await supabase.from("audit_logs").insert({
@@ -1813,6 +1909,8 @@ export async function reviseDesignConcept(input: {
       provider: currentProvider,
       was_approved: wasApproved,
       triggered,
+      local_applied: localApplied,
+      surgical_summary: surgical.summary,
       feedback: message.slice(0, 500),
     },
   });
@@ -1826,9 +1924,7 @@ export async function reviseDesignConcept(input: {
     parentConcept: hydrateDesignConceptRow(
       superseded as DesignConceptRow,
     ) as DesignConceptRow,
-    revisionConcept: hydrateDesignConceptRow(
-      revision as DesignConceptRow,
-    ) as DesignConceptRow,
+    revisionConcept: hydrateDesignConceptRow(revisionRow) as DesignConceptRow,
     message: userMessage as DesignConceptMessageRow,
     messages,
     triggered,
