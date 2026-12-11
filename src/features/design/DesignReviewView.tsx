@@ -14,6 +14,8 @@ import {
   IconButton,
   Paper,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   ToggleButton,
   CircularProgress,
@@ -109,6 +111,8 @@ type Props = {
   /** Agency list can include all clients; portal is scoped server-side. */
   mode: "agency" | "portal";
 };
+
+type DesignReviewTab = "claude" | "grok";
 
 /** Display order requested for the three parallel compare boxes. */
 const AGENT_COLUMNS: DesignProvider[] = ["openai", "anthropic", "gemini"];
@@ -1224,6 +1228,8 @@ export function DesignReviewView({ mode }: Props) {
   const [approveOpen, setApproveOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [shareBusy, setShareBusy] = React.useState<"png" | "pdf" | null>(null);
+  /** Default Grok so the existing 3-box review remains the landing view. */
+  const [reviewTab, setReviewTab] = React.useState<DesignReviewTab>("grok");
 
   const load = React.useCallback(async (options?: { quiet?: boolean }) => {
     if (!options?.quiet) {
@@ -1397,50 +1403,98 @@ export function DesignReviewView({ mode }: Props) {
         </Alert>
       ) : null}
 
+      {!loading && !loadError ? (
+        <Tabs
+          value={reviewTab}
+          onChange={(_e, value: DesignReviewTab) => setReviewTab(value)}
+          variant="scrollable"
+          allowScrollButtonsMobile
+          sx={{ borderBottom: 1, borderColor: "divider" }}
+        >
+          <Tab label="Claude Design" value="claude" />
+          <Tab label="Grok Designs" value="grok" />
+        </Tabs>
+      ) : null}
+
       {loading ? (
         <LoadingSkeleton variant="page" />
-      ) : !loadError && !items.length ? (
+      ) : loadError ? null : reviewTab === "grok" ? (
+        !items.length ? (
+          <EmptyState
+            title="No design concepts yet"
+            description="When the transcript design workflow finishes, ChatGPT, Claude, and Gemini previews appear here as three boxes for review and client sharing."
+          />
+        ) : (
+          <Box
+            sx={{
+              display: "grid",
+              gap: 2,
+              gridTemplateColumns: {
+                xs: "1fr",
+                lg: "repeat(3, minmax(0, 1fr))",
+              },
+              alignItems: "stretch",
+            }}
+          >
+            {AGENT_COLUMNS.map((provider) => (
+              <DesignAgentBox
+                key={provider}
+                provider={provider}
+                item={batch.byProvider[provider] ?? null}
+                busy={busy}
+                shareBusy={shareBusy}
+                onApprove={(item) => {
+                  setSelectedId(item.id);
+                  setApproveOpen(true);
+                }}
+                onReject={(item) => {
+                  setSelectedId(item.id);
+                  setRejectOpen(true);
+                }}
+                onDownloadPng={handleDownloadPng}
+                onDownloadPdf={handleDownloadPdf}
+                onRefresh={load}
+                onConceptUpdated={upsertConcept}
+                onNotice={(message) => setNotice(message)}
+                onError={(message) => setShareError(message)}
+              />
+            ))}
+          </Box>
+        )
+      ) : !items.length ? (
         <EmptyState
-          title="No design concepts yet"
-          description="When the transcript design workflow finishes, ChatGPT, Claude, and Gemini previews appear here as three boxes for review and client sharing."
+          title="No Claude design yet"
+          description="When Claude finishes a design concept for this transcript, the preview appears here for review, download, and approval."
         />
-      ) : items.length ? (
+      ) : (
         <Box
           sx={{
-            display: "grid",
-            gap: 2,
-            gridTemplateColumns: {
-              xs: "1fr",
-              lg: "repeat(3, minmax(0, 1fr))",
-            },
-            alignItems: "stretch",
+            maxWidth: { xs: "100%", md: 560, lg: 640 },
+            width: "100%",
           }}
         >
-          {AGENT_COLUMNS.map((provider) => (
-            <DesignAgentBox
-              key={provider}
-              provider={provider}
-              item={batch.byProvider[provider] ?? null}
-              busy={busy}
-              shareBusy={shareBusy}
-              onApprove={(item) => {
-                setSelectedId(item.id);
-                setApproveOpen(true);
-              }}
-              onReject={(item) => {
-                setSelectedId(item.id);
-                setRejectOpen(true);
-              }}
-              onDownloadPng={handleDownloadPng}
-              onDownloadPdf={handleDownloadPdf}
-              onRefresh={load}
-              onConceptUpdated={upsertConcept}
-              onNotice={(message) => setNotice(message)}
-              onError={(message) => setShareError(message)}
-            />
-          ))}
+          <DesignAgentBox
+            provider="anthropic"
+            item={batch.byProvider.anthropic ?? null}
+            busy={busy}
+            shareBusy={shareBusy}
+            onApprove={(item) => {
+              setSelectedId(item.id);
+              setApproveOpen(true);
+            }}
+            onReject={(item) => {
+              setSelectedId(item.id);
+              setRejectOpen(true);
+            }}
+            onDownloadPng={handleDownloadPng}
+            onDownloadPdf={handleDownloadPdf}
+            onRefresh={load}
+            onConceptUpdated={upsertConcept}
+            onNotice={(message) => setNotice(message)}
+            onError={(message) => setShareError(message)}
+          />
         </Box>
-      ) : null}
+      )}
 
       <Dialog open={approveOpen} onClose={() => setApproveOpen(false)}>
         <DialogTitle>Approve this design?</DialogTitle>
