@@ -2,7 +2,9 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { loadAccessProfile } from "@/lib/auth/accessProfile";
 
-function isAgencyRole(role: string | null | undefined): role is "agency_admin" | "agency_staff" {
+function isAgencyRole(
+  role: string | null | undefined,
+): role is "agency_admin" | "agency_staff" {
   return role === "agency_admin" || role === "agency_staff";
 }
 
@@ -32,8 +34,32 @@ function isPortalPath(pathname: string): boolean {
   return pathname.startsWith("/portal");
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+  });
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Skip auth work for APIs/webhooks/static-ish paths — keeps Edge under timeout.
+  if (
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/_next/") ||
+    pathname === "/favicon.ico"
+  ) {
+    return NextResponse.next();
+  }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -66,9 +92,8 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const authResult = await withTimeout(supabase.auth.getUser(), 2000);
+  const user = authResult?.data?.user ?? null;
 
   if (!user && (isAgencyPath(pathname) || isPortalPath(pathname))) {
     const url = request.nextUrl.clone();
@@ -82,14 +107,20 @@ export async function middleware(request: NextRequest) {
   }
 
   // Load role from profiles — never trust user metadata for authorisation.
-  const access = await loadAccessProfile(user.id);
-  let role: string | null = access.status === "ready" ? access.role : null;
-  if (access.status === "unavailable") {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role,is_active")
-      .eq("user_id", user.id)
-      .maybeSingle();
+  // Bound the profile lookup so Edge middleware cannot 504 the whole site.
+  const access = await withTimeout(loadAccessProfile(user.id), 2000);
+  let role: string | null =
+    access && access.status === "ready" ? access.role : null;
+  if (!access || access.status === "unavailable") {
+    const profileResult = await withTimeout(
+      supabase
+        .from("profiles")
+        .select("role,is_active")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      1500,
+    );
+    const profile = profileResult?.data;
     role = profile?.is_active ? profile.role : null;
   }
 

@@ -288,20 +288,18 @@ function hydrateDesignConceptRow(
 
 /**
  * Finish generating revisions that are actually simple rename/add-nav edits.
- * Prevents the Design Review UI from spinning forever when Cursor queue lags.
+ * Caps work so Design Review list stays fast.
  */
 async function recoverStuckSurgicalRevisions(
   rows: DesignConceptRow[],
 ): Promise<DesignConceptRow[]> {
   const supabase = getSupabaseServiceClient();
-  const out: DesignConceptRow[] = [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const candidates = rows
+    .filter((row) => ["generating", "queued", "rendering"].includes(row.status))
+    .slice(0, 3);
 
-  for (const row of rows) {
-    if (!["generating", "queued", "rendering"].includes(row.status)) {
-      out.push(row);
-      continue;
-    }
-
+  for (const row of candidates) {
     const spec =
       row.design_spec && typeof row.design_spec === "object"
         ? (row.design_spec as Record<string, unknown>)
@@ -311,10 +309,7 @@ async function recoverStuckSurgicalRevisions(
         ? (spec.phase1 as Record<string, unknown>)
         : {};
     const feedback = asString(phase1.rejection_feedback);
-    if (!feedback) {
-      out.push(row);
-      continue;
-    }
+    if (!feedback) continue;
 
     let html = asString(row.prototype_html);
     let desktop = asString(row.desktop_preview_data_url);
@@ -333,16 +328,10 @@ async function recoverStuckSurgicalRevisions(
       mobile = mobile || asString(parent?.mobile_preview_data_url);
       renderMode = renderMode || parent?.render_mode || "live";
     }
-    if (!html) {
-      out.push(row);
-      continue;
-    }
+    if (!html) continue;
 
     const surgical = applySurgicalHtmlRevision(html, feedback);
-    if (!surgical.applied || !surgical.html) {
-      out.push(row);
-      continue;
-    }
+    if (!surgical.applied || !surgical.html) continue;
 
     const readyAt = new Date().toISOString();
     const nextHash = hashContent([row.id, surgical.html, feedback, readyAt]);
@@ -377,30 +366,29 @@ async function recoverStuckSurgicalRevisions(
       .select("*")
       .maybeSingle();
 
-    if (readyRow) {
-      if (row.parent_concept_id && row.client_id) {
-        try {
-          await supabase.from("design_concept_messages").insert({
-            concept_id: row.parent_concept_id,
-            client_id: row.client_id,
-            role: "assistant",
-            body: `${surgical.summary} Please review the updated preview.`,
-            revision_concept_id: row.id,
-            created_by: null,
-          });
-        } catch {
-          // Chat table may be unavailable; concept update still counts.
-        }
+    if (!readyRow) continue;
+
+    if (row.parent_concept_id && row.client_id) {
+      try {
+        await supabase.from("design_concept_messages").insert({
+          concept_id: row.parent_concept_id,
+          client_id: row.client_id,
+          role: "assistant",
+          body: `${surgical.summary} Please review the updated preview.`,
+          revision_concept_id: row.id,
+          created_by: null,
+        });
+      } catch {
+        // Chat table may be unavailable; concept update still counts.
       }
-      out.push(
-        hydrateDesignConceptRow(readyRow as DesignConceptRow) as DesignConceptRow,
-      );
-    } else {
-      out.push(row);
     }
+    byId.set(
+      row.id,
+      hydrateDesignConceptRow(readyRow as DesignConceptRow) as DesignConceptRow,
+    );
   }
 
-  return out;
+  return rows.map((row) => byId.get(row.id) ?? row);
 }
 
 export async function listDesignConcepts(input: {
@@ -427,7 +415,22 @@ export async function listDesignConcepts(input: {
   const rows = ((data ?? []) as DesignConceptRow[]).map((row) =>
     hydrateDesignConceptRow(row),
   ) as DesignConceptRow[];
-  return recoverStuckSurgicalRevisions(rows);
+
+  const hasStuck = rows.some((row) =>
+    ["generating", "queued", "rendering"].includes(row.status),
+  );
+  if (!hasStuck) return rows;
+
+  try {
+    return await Promise.race([
+      recoverStuckSurgicalRevisions(rows),
+      new Promise<DesignConceptRow[]>((resolve) => {
+        setTimeout(() => resolve(rows), 2500);
+      }),
+    ]);
+  } catch {
+    return rows;
+  }
 }
 
 export async function getDesignConcept(
