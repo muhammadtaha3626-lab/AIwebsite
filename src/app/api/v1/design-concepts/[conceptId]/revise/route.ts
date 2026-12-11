@@ -88,11 +88,11 @@ export async function POST(request: Request, { params }: Params) {
           ? "Design updated. The preview should show your change now."
           : result.wasApproved
             ? result.triggered
-              ? "Revision started. Design moved back to pending approval."
-              : "Revision saved and design moved to pending, but the regenerate webhook failed."
+              ? "Revision queued for the Cursor design agent. Design moved back to pending approval."
+              : "Revision saved, but the Cursor design agent was not reached."
             : result.triggered
-              ? "Revision started. The same AI agent is updating this design."
-              : "Revision saved, but the regenerate webhook failed.",
+              ? "Revision queued for the Cursor design agent."
+              : "Revision saved, but the Cursor design agent was not reached.",
     });
   } catch (error) {
     return jsonError(error);

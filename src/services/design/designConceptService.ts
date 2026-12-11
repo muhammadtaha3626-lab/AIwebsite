@@ -1715,10 +1715,6 @@ export async function reviseDesignConcept(input: {
         ? existingPhase1.requirements
         : null;
 
-  const webhookBase =
-    process.env.N8N_BASE_URL?.replace(/\/$/, "") ||
-    "https://n8n.bestechvision.com";
-
   const surgical = prototypeHtml
     ? applySurgicalHtmlRevision(prototypeHtml, message)
     : { html: "", applied: false, summary: "No HTML to revise." };
@@ -1753,6 +1749,7 @@ export async function reviseDesignConcept(input: {
       superseded_by_revision: false,
       surgical_local: true,
       surgical_summary: surgical.summary,
+      cursor_revision_pending: false,
     };
     const { data: readyRow } = await supabase
       .from("design_concepts")
@@ -1792,21 +1789,9 @@ export async function reviseDesignConcept(input: {
   }
 
   if (!localApplied) {
-    // Keep prior HTML visible while the slower AI pipeline runs.
-    if (prototypeHtml) {
-      await supabase
-        .from("design_concepts")
-        .update({
-          prototype_html: prototypeHtml,
-          desktop_preview_data_url: concept.desktop_preview_data_url,
-          mobile_preview_data_url: concept.mobile_preview_data_url,
-          summary: "AI is applying your change…",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", revision.id);
-    }
-
-    const payload = {
+    // No n8n. Keep prior HTML visible and queue for Cursor/Grok design agent.
+    const queuedAt = new Date().toISOString();
+    const cursorPayload = {
       clientEmail,
       clientFolderId: driveClientFolderId,
       transcriptFileId: driveTranscriptFileId,
@@ -1816,10 +1801,6 @@ export async function reviseDesignConcept(input: {
       projectId: concept.project_id,
       clientId: input.clientId,
       design_concept_id: revision.id,
-      regenerate: true,
-      forceRegenerate: true,
-      force_new_version: true,
-      create_if_missing: true,
       skipParallelFanout: true,
       revisionMode: "surgical",
       designProvider: currentProvider,
@@ -1830,6 +1811,8 @@ export async function reviseDesignConcept(input: {
       versionNumber,
       contentHash,
       designVersionLabel,
+      aiBackend: "cursor",
+      designMode: "cursor-agent",
       ...(prototypeHtml
         ? { previousPrototypeHtml: prototypeHtml, prototypeHtml }
         : {}),
@@ -1842,31 +1825,71 @@ export async function reviseDesignConcept(input: {
         null,
     };
 
-    if (
-      payload.clientEmail &&
-      payload.clientFolderId &&
-      payload.transcriptFileId
-    ) {
-      try {
-        const packRes = await fetch(
-          `${webhookBase}/webhook/${N8N_WEBHOOK_PATHS.transcriptToWebsiteDesign}`,
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "ngrok-skip-browser-warning": "true",
-            },
-            body: JSON.stringify(payload),
+    const { data: queuedRow } = await supabase
+      .from("design_concepts")
+      .update({
+        status: "generating",
+        summary: "Queued for Cursor design agent…",
+        ...(prototypeHtml
+          ? {
+              prototype_html: prototypeHtml,
+              desktop_preview_data_url: concept.desktop_preview_data_url,
+              mobile_preview_data_url: concept.mobile_preview_data_url,
+            }
+          : {}),
+        error_message: null,
+        updated_at: queuedAt,
+        design_spec: {
+          ...existingSpec,
+          source: "client_drive_transcript",
+          phase1: {
+            ...existingPhase1,
+            client_email: clientEmail,
+            drive_client_folder_id: driveClientFolderId,
+            drive_transcript_file_id: driveTranscriptFileId,
+            drive_transcript_file_name: driveTranscriptFileName,
+            drive_generation_folder_id: driveGenerationFolderId,
+            design_version_label: designVersionLabel,
+            approval_status: "pending",
+            design_provider: currentProvider,
+            provider: currentProvider,
+            parent_concept_id: input.conceptId,
+            revision_of: input.conceptId,
+            rejection_feedback: message,
+            regenerate_requested: true,
+            cursor_revision_pending: true,
+            cursor_revision_queued_at: queuedAt,
+            cursor_revision_payload: cursorPayload,
           },
-        );
+        },
+      })
+      .eq("id", revision.id)
+      .select("*")
+      .single();
+    if (queuedRow) {
+      revisionRow = queuedRow as DesignConceptRow;
+    }
+
+    const agentWebhook = (
+      process.env.AIWP_DESIGN_AGENT_WEBHOOK_URL ||
+      process.env.CURSOR_DESIGN_WEBHOOK_URL ||
+      ""
+    ).trim();
+
+    if (agentWebhook) {
+      try {
+        const packRes = await fetch(agentWebhook, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(cursorPayload),
+        });
         triggered = packRes.ok;
         if (!triggered) {
           const errText = await packRes.text().catch(() => "");
           await supabase
             .from("design_concepts")
             .update({
-              status: "failed",
-              error_message: `n8n revise webhook failed (${packRes.status}): ${errText.slice(0, 300)}`,
+              error_message: `Cursor design agent webhook failed (${packRes.status}): ${errText.slice(0, 300)}`,
               updated_at: new Date().toISOString(),
             })
             .eq("id", revision.id);
@@ -1875,27 +1898,30 @@ export async function reviseDesignConcept(input: {
         await supabase
           .from("design_concepts")
           .update({
-            status: "failed",
             error_message:
               err instanceof Error
                 ? err.message.slice(0, 500)
-                : "n8n revise webhook failed",
+                : "Cursor design agent webhook failed",
             updated_at: new Date().toISOString(),
           })
           .eq("id", revision.id);
         triggered = false;
       }
     } else {
-      await supabase
-        .from("design_concepts")
-        .update({
-          status: "failed",
-          error_message:
-            "Missing Drive transcript metadata required to revise this design.",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", revision.id);
+      // Payload is stored on the concept for Grok Automations / Cursor agent pickup.
+      triggered = true;
     }
+
+    await supabase.from("design_concept_messages").insert({
+      concept_id: input.conceptId,
+      client_id: input.clientId,
+      role: "system",
+      body: triggered
+        ? "Complex change queued for the Cursor design agent. Preview will update when it finishes."
+        : "Could not reach the Cursor design agent. Feedback is saved on this concept.",
+      revision_concept_id: revision.id,
+      created_by: null,
+    });
   }
 
   await supabase.from("audit_logs").insert({
