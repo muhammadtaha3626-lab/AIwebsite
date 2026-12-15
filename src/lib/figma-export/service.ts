@@ -73,8 +73,8 @@ export function createExport(input: {
     pages: built.pages.map((page) => ({ id: page.id, name: page.name })),
     instructions: [
       "In Figma, open Plugins → Development → Import plugin from manifest.",
-      "Choose figma-plugin/manifest.json from the AIwebsite project, then run AIWP Export to Figma.",
-      "Paste the app URL and this export token. The token expires in 15 minutes. If Figma blocks the request, add that exact origin to figma-plugin/manifest.json networkAccess.allowedDomains and re-import the manifest.",
+      "Choose manifest.json in the AI Website Importer project, then run AI Website Importer.",
+      "Paste the app URL and this export token. The token expires in 15 minutes. If Figma blocks the request, add that exact origin to the AI Website Importer manifest.json networkAccess.allowedDomains and re-import the manifest.",
       "Select pages and a desktop, tablet, or mobile viewport, then import. Existing frames are left unchanged.",
     ],
   };
