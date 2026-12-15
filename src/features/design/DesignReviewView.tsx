@@ -276,16 +276,15 @@ function pickParallelBatch(items: DesignConcept[]): {
     byProvider[provider] = candidates[0];
   }
 
+  // Only show Anthropic-key Claude for THIS transcript/meeting batch.
+  // Cross-batch fallback made Claude Design look "done" while personal API never ran.
   const apiInGroup = groupItems
-    .filter(isAnthropicApiDesign)
-    .sort(sortConceptsNewestFirst);
-  const apiFallback = items
     .filter(isAnthropicApiDesign)
     .sort(sortConceptsNewestFirst);
   return {
     groupKey,
     byProvider,
-    anthropicApi: apiInGroup[0] ?? apiFallback[0] ?? null,
+    anthropicApi: apiInGroup[0] ?? null,
   };
 }
 
@@ -1662,7 +1661,7 @@ export function DesignReviewView({ mode }: Props) {
             ))}
           </Box>
         )
-      ) : !batch.anthropicApi && !items.some(isAnthropicApiDesign) ? (
+      ) : !batch.anthropicApi ? (
         <EmptyState
           title="No Claude design yet"
           description="When the Anthropic-key Claude design finishes for this transcript, the preview appears here for review, download, and approval."
