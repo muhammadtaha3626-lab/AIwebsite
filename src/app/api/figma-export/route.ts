@@ -112,6 +112,7 @@ export async function POST(request: Request) {
       appOrigin: new URL(request.url).origin,
     });
     let delivered = false;
+    let deliveryError: string | null = null;
     try {
       delivered = await giveHandoff(
         {
@@ -122,10 +123,11 @@ export async function POST(request: Request) {
         },
         Date.now(),
       );
-    } catch {
+    } catch (error) {
       delivered = false;
+      deliveryError = error instanceof Error ? error.message : "Could not reach the open plugin.";
     }
-    return withCors(jsonOk({ ...job, delivered }));
+    return withCors(jsonOk({ ...job, delivered, deliveryError }));
   } catch (error) {
     return withCors(jsonError(error));
   }

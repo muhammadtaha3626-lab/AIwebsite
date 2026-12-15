@@ -25,6 +25,7 @@ type ExportJob = {
   pages: Array<{ id: string; name: string }>;
   instructions: string[];
   delivered?: boolean;
+  deliveryError?: string | null;
 };
 
 type Props = {
@@ -116,7 +117,8 @@ export function FigmaExportButton({ conceptId, disabled = false }: Props) {
                 </Alert>
               ) : (
                 <Alert severity="info">
-                  Open AI Website Importer in Figma and leave it open, then click Export to Figma again.
+                  {job.deliveryError ||
+                    "Open AI Website Importer in Figma and leave it open, then click Export to Figma again."}
                 </Alert>
               )}
               <TextField

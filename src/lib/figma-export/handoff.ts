@@ -1,4 +1,4 @@
-export const WATCH_TTL_MS = 15_000;
+export const WATCH_TTL_MS = 45_000;
 
 export type Handoff = {
   importerId: string;
