@@ -243,8 +243,47 @@ const DESIGN_CONCEPT_LIST_SELECTS = [
 
 const DESIGN_CONCEPT_DETAIL_MAX_IDS = 12;
 
+/** Preview hydrate — HTML + images only; skips multi-MB design_spec / WordPress packs. */
+const DESIGN_CONCEPT_DETAIL_COLUMNS = [
+  "id",
+  "client_id",
+  "project_id",
+  "meeting_id",
+  "transcript_id",
+  "version_number",
+  "parent_concept_id",
+  "source",
+  "status",
+  "title",
+  "summary",
+  "render_mode",
+  "content_hash",
+  "provider",
+  "model",
+  "prompt_version",
+  "live_ai",
+  "error_message",
+  "decision_feedback",
+  "client_email",
+  "drive_transcript_file_id",
+  "drive_transcript_file_name",
+  "design_version_label",
+  "approval_status",
+  "created_at",
+  "updated_at",
+  "prototype_html",
+  "desktop_preview_data_url",
+  "mobile_preview_data_url",
+].join(",");
+
 type HydrateOptions = {
-  /** When false, skip WordPress/package blobs derived from design_spec. */
+  /**
+   * `list` — metadata only (no HTML / previews / design_spec).
+   * `preview` — HTML + preview images; skip WordPress packs from design_spec.
+   * `full` — include design_spec-derived WordPress / production fields.
+   */
+  mode?: "list" | "preview" | "full";
+  /** @deprecated Prefer `mode`. When false, behaves like `list`. */
   includeHeavy?: boolean;
 };
 
@@ -252,9 +291,13 @@ function hydrateDesignConceptRow(
   row: DesignConceptRow,
   options: HydrateOptions = {},
 ): DesignConceptRow & Record<string, unknown> {
-  const includeHeavy = options.includeHeavy !== false;
+  const mode: "list" | "preview" | "full" =
+    options.mode ??
+    (options.includeHeavy === false ? "list" : "full");
+  const includeSpec = mode === "full";
+  const includePreviews = mode === "preview" || mode === "full";
   const spec =
-    includeHeavy && row.design_spec && typeof row.design_spec === "object"
+    includeSpec && row.design_spec && typeof row.design_spec === "object"
       ? (row.design_spec as Record<string, unknown>)
       : {};
   const phase1 =
@@ -340,7 +383,7 @@ function hydrateDesignConceptRow(
         : null),
   };
 
-  if (!includeHeavy) {
+  if (mode === "list") {
     return {
       ...base,
       design_spec: {},
@@ -359,8 +402,38 @@ function hydrateDesignConceptRow(
     };
   }
 
+  const html = includePreviews ? (row.prototype_html ?? null) : null;
+  const hasHtml = Boolean(typeof html === "string" && html.trim());
+  // When HTML exists, drop base64 PNGs so the API response stays small.
+  const desktop =
+    includePreviews && !hasHtml ? (row.desktop_preview_data_url ?? null) : null;
+  const mobile =
+    includePreviews && !hasHtml ? (row.mobile_preview_data_url ?? null) : null;
+
+  if (mode === "preview") {
+    return {
+      ...base,
+      design_spec: {},
+      prototype_html: html,
+      desktop_preview_data_url: desktop,
+      mobile_preview_data_url: mobile,
+      wordpress_package: null,
+      production_html: null,
+      production_css: null,
+      production_javascript: null,
+      wordpress_custom_html: null,
+      wordpress_upload: null,
+      wordpress_page_url: null,
+      wordpress_edit_url: null,
+      preview_loaded: true,
+    };
+  }
+
   return {
     ...base,
+    prototype_html: html,
+    desktop_preview_data_url: desktop,
+    mobile_preview_data_url: mobile,
     wordpress_package:
       phase1.wordpress_package && typeof phase1.wordpress_package === "object"
         ? phase1.wordpress_package
@@ -557,7 +630,7 @@ export async function listDesignConcepts(input: {
   }
 
   const rows = ((data ?? []) as unknown as DesignConceptRow[]).map((row) =>
-    hydrateDesignConceptRow(row, { includeHeavy: false }),
+    hydrateDesignConceptRow(row, { mode: "list" }),
   ) as DesignConceptRow[];
 
   const stuckIds = rows
@@ -576,8 +649,9 @@ export async function listDesignConcepts(input: {
 }
 
 /**
- * Full preview payloads for the visible Design Review batch only.
+ * Preview payloads for the visible Design Review batch only.
  * Caps IDs so a client cannot pull unbounded HTML blobs.
+ * Omits design_spec; drops base64 preview images when HTML is present.
  */
 export async function getDesignConceptsByIds(input: {
   ids: string[];
@@ -590,22 +664,48 @@ export async function getDesignConceptsByIds(input: {
   if (!ids.length) return [];
 
   const supabase = getSupabaseServiceClient();
-  let query = supabase.from("design_concepts").select("*").in("id", ids);
+  let data: unknown = null;
+  let error: unknown = null;
 
-  if (input.clientId) {
-    query = query.eq("client_id", input.clientId);
+  {
+    let query = supabase
+      .from("design_concepts")
+      .select(DESIGN_CONCEPT_DETAIL_COLUMNS)
+      .in("id", ids);
+    if (input.clientId) {
+      query = query.eq("client_id", input.clientId);
+    }
+    const result = await query;
+    if (!result.error) {
+      data = result.data;
+    } else {
+      error = result.error;
+      let fallback = supabase.from("design_concepts").select("*").in("id", ids);
+      if (input.clientId) {
+        fallback = fallback.eq("client_id", input.clientId);
+      }
+      const full = await fallback;
+      if (full.error) {
+        throw new AppError(
+          "INTERNAL",
+          "Failed to load design concept details.",
+          { cause: full.error },
+        );
+      }
+      data = full.data;
+      error = null;
+    }
   }
 
-  const { data, error } = await query;
   if (error) {
     throw new AppError("INTERNAL", "Failed to load design concept details.", {
       cause: error,
     });
   }
 
-  return ((data ?? []) as DesignConceptRow[]).map((row) =>
-    hydrateDesignConceptRow(row, { includeHeavy: true }),
-  ) as DesignConceptRow[];
+  return ((data ?? []) as unknown as DesignConceptRow[]).map(
+    (row) => hydrateDesignConceptRow(row, { mode: "preview" }) as DesignConceptRow,
+  );
 }
 
 export async function getDesignConcept(

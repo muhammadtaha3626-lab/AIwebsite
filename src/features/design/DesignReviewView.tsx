@@ -497,6 +497,8 @@ function PreviewFrame(props: {
 function DesignAgentBox(props: {
   provider: DesignProvider;
   item: DesignConcept | null;
+  /** True when another agent in this batch is still generating — empty slot may fill soon. */
+  expectingGeneration?: boolean;
   busy: boolean;
   shareBusy: "png" | "pdf" | null;
   onApprove: (item: DesignConcept) => void;
@@ -511,6 +513,7 @@ function DesignAgentBox(props: {
   const {
     provider,
     item,
+    expectingGeneration = false,
     busy,
     shareBusy,
     onApprove,
@@ -560,16 +563,14 @@ function DesignAgentBox(props: {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages, chatSending]);
 
+  // Parent already polls while generating; only refresh chat when fullscreen is open.
   React.useEffect(() => {
-    if (!item || !isGeneratingStatus(item.status)) return;
+    if (!fullscreenOpen || !item || !isGeneratingStatus(item.status)) return;
     const timer = window.setInterval(() => {
-      void onRefresh({ quiet: true }).catch(() => undefined);
-      if (fullscreenOpen) {
-        void loadChat(item.id).catch(() => undefined);
-      }
+      void loadChat(item.id).catch(() => undefined);
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [fullscreenOpen, item, onRefresh, loadChat]);
+  }, [fullscreenOpen, item, loadChat]);
 
   const sendChat = async () => {
     if (!item?.content_hash || !chatInput.trim() || chatSending) return;
@@ -639,19 +640,44 @@ function DesignAgentBox(props: {
         }}
       >
         <Typography variant="h6">{label}</Typography>
-        <LinearProgress />
-        <Skeleton
-          variant="rounded"
-          animation="wave"
-          height={240}
-          sx={{ bgcolor: "action.hover" }}
-        />
-        <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
-          <CircularProgress size={16} />
-          <Typography variant="body2" color="text.secondary" align="center">
-            Waiting for {label} design concept…
-          </Typography>
-        </Stack>
+        {expectingGeneration ? (
+          <>
+            <LinearProgress />
+            <Skeleton
+              variant="rounded"
+              animation="wave"
+              height={240}
+              sx={{ bgcolor: "action.hover" }}
+            />
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              justifyContent="center"
+            >
+              <CircularProgress size={16} />
+              <Typography variant="body2" color="text.secondary" align="center">
+                Waiting for {label} design concept…
+              </Typography>
+            </Stack>
+          </>
+        ) : (
+          <Box
+            sx={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              px: 2,
+              py: 6,
+            }}
+          >
+            <Typography variant="body2" color="text.secondary" align="center">
+              No {label} concept in this run. Approve the ready design, or start
+              a new transcript design to generate all three agents.
+            </Typography>
+          </Box>
+        )}
       </Paper>
     );
   }
@@ -1380,7 +1406,7 @@ export function DesignReviewView({ mode }: Props) {
       setLoadError(null);
     }
     try {
-      const res = await fetch("/api/v1/design-concepts?limit=60");
+      const res = await fetch("/api/v1/design-concepts?limit=24");
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error?.message ?? "Failed to load");
       const list = (body.items ?? []) as DesignConcept[];
@@ -1448,22 +1474,23 @@ export function DesignReviewView({ mode }: Props) {
     setSelectedId(concept.id);
   }, []);
 
-  const anyGenerating = React.useMemo(
-    () =>
-      AGENT_COLUMNS.some((provider) => {
-        const concept = batch.byProvider[provider];
-        return concept ? isGeneratingStatus(concept.status) : false;
-      }) || items.some((item) => isGeneratingStatus(item.status)),
-    [batch.byProvider, items],
-  );
+  const batchGenerating = React.useMemo(() => {
+    const visible = [
+      ...AGENT_COLUMNS.map((provider) => batch.byProvider[provider]),
+      batch.anthropicApi,
+    ];
+    return visible.some(
+      (concept) => concept && isGeneratingStatus(concept.status),
+    );
+  }, [batch]);
 
   React.useEffect(() => {
-    if (!anyGenerating) return;
+    if (!batchGenerating) return;
     const timer = window.setInterval(() => {
       void load({ quiet: true }).catch(() => undefined);
-    }, 4000);
+    }, 5000);
     return () => window.clearInterval(timer);
-  }, [anyGenerating, load]);
+  }, [batchGenerating, load]);
 
   const decide = async (decision: "approved" | "rejected") => {
     if (!selected?.content_hash) return;
@@ -1614,6 +1641,7 @@ export function DesignReviewView({ mode }: Props) {
                 key={provider}
                 provider={provider}
                 item={batch.byProvider[provider] ?? null}
+                expectingGeneration={batchGenerating}
                 busy={busy}
                 shareBusy={shareBusy}
                 onApprove={(item) => {
@@ -1649,6 +1677,7 @@ export function DesignReviewView({ mode }: Props) {
           <DesignAgentBox
             provider="anthropic"
             item={batch.anthropicApi}
+            expectingGeneration={batchGenerating}
             busy={busy}
             shareBusy={shareBusy}
             onApprove={(item) => {

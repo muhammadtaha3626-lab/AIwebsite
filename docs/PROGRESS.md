@@ -14,7 +14,8 @@
 ## Completed features (this slice)
 
 - Design concepts list omits HTML / preview data URLs / `design_spec`; details via `?ids=`
-- Design Review two-phase load (metadata → visible previews)
+- Design Review two-phase load (metadata → visible previews); preview hydrate skips `design_spec` and drops base64 PNGs when HTML exists
+- Empty agent boxes no longer spin forever when that provider was not in the run; poll only the visible generating batch
 - Stuck surgical recovery no longer blocks list (was up to 2.5s)
 - `getSessionUser` / `loadAccessProfile` request-scoped with React `cache`
 - Dynamic import for Design Review + dashboard Data Grid; deferred shell notifications
