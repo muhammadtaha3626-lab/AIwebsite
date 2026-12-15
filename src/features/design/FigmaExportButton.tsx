@@ -24,6 +24,7 @@ type ExportJob = {
   warnings?: string[];
   pages: Array<{ id: string; name: string }>;
   instructions: string[];
+  delivered?: boolean;
 };
 
 type Props = {
@@ -109,6 +110,15 @@ export function FigmaExportButton({ conceptId, disabled = false }: Props) {
               <Typography variant="body2">
                 {job.projectName} · {job.pages.map((page) => page.name).join(", ")}
               </Typography>
+              {job.delivered ? (
+                <Alert severity="success">
+                  AI Website Importer is open in Figma. The design is importing there now.
+                </Alert>
+              ) : (
+                <Alert severity="info">
+                  Open AI Website Importer in Figma and leave it open, then click Export to Figma again.
+                </Alert>
+              )}
               <TextField
                 label="App URL"
                 value={job.appOrigin}

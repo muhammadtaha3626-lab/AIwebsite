@@ -38,6 +38,7 @@ describe("FigmaExportButton", () => {
           { id: "about", name: "About" },
         ],
         instructions: ["Run AIWP Export to Figma."],
+        delivered: false,
       }),
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -48,6 +49,9 @@ describe("FigmaExportButton", () => {
     expect(await screen.findByText("Client Website · Home, About")).toBeInTheDocument();
     expect(screen.getByDisplayValue("token-value")).toBeInTheDocument();
     expect(screen.getByText("Run AIWP Export to Figma.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Open AI Website Importer in Figma and leave it open, then click Export to Figma again."),
+    ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/figma-export",
       expect.objectContaining({ method: "POST" }),
