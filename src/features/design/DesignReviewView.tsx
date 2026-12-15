@@ -210,8 +210,20 @@ function isAnthropicApiDesign(item: DesignConcept): boolean {
 }
 
 function transcriptKey(item: DesignConcept): string {
+  const fromPhase1 = (() => {
+    const spec = item.design_spec;
+    if (!spec || typeof spec !== "object") return null;
+    const phase1 = (spec as { phase1?: Record<string, unknown> }).phase1;
+    if (!phase1 || typeof phase1 !== "object") return null;
+    const id = phase1.drive_transcript_file_id;
+    const name = phase1.drive_transcript_file_name;
+    if (typeof id === "string" && id.trim()) return id.trim();
+    if (typeof name === "string" && name.trim()) return name.trim();
+    return null;
+  })();
   return (
     item.drive_transcript_file_id ||
+    fromPhase1 ||
     item.meeting_id ||
     item.drive_transcript_file_name ||
     `solo:${item.id}`

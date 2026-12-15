@@ -212,6 +212,9 @@ const DESIGN_CONCEPT_LIST_SELECTS = [
     "drive_transcript_file_name",
     "design_version_label",
     "approval_status",
+    // phase1 holds Drive transcript ids + ai_backend when top-level columns are null.
+    // Without this, Design Review splits one run into solo:* groups and Grok columns go empty.
+    "design_spec",
     "created_at",
     "updated_at",
   ].join(","),
@@ -236,6 +239,7 @@ const DESIGN_CONCEPT_LIST_SELECTS = [
     "live_ai",
     "error_message",
     "decision_feedback",
+    "design_spec",
     "created_at",
     "updated_at",
   ].join(","),
@@ -384,9 +388,26 @@ function hydrateDesignConceptRow(
   };
 
   if (mode === "list") {
+    // Keep only phase1 metadata for batching (transcript id / ai_backend). Drop HTML blobs.
+    const slimPhase1: Record<string, unknown> = {};
+    for (const key of [
+      "client_email",
+      "drive_transcript_file_id",
+      "drive_transcript_file_name",
+      "drive_client_folder_id",
+      "drive_design_folder_id",
+      "design_version_label",
+      "design_provider",
+      "provider",
+      "ai_backend",
+      "approval_status",
+      "parent_concept_id",
+    ] as const) {
+      if (phase1[key] != null) slimPhase1[key] = phase1[key];
+    }
     return {
       ...base,
-      design_spec: {},
+      design_spec: Object.keys(slimPhase1).length ? { phase1: slimPhase1 } : {},
       prototype_html: null,
       desktop_preview_data_url: null,
       mobile_preview_data_url: null,
