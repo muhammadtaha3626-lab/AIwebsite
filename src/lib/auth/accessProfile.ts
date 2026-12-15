@@ -1,4 +1,3 @@
-import { cache } from "react";
 import { createClient } from "@supabase/supabase-js";
 import type { AppRole } from "@/types/database";
 
@@ -20,7 +19,7 @@ export type AccessProfile =
  * even when RLS policies exist, which makes the user-scoped read look like
  * "no profile" and bounces a successful sign-in away from the dashboard.
  */
-async function loadAccessProfileUncached(userId: string): Promise<AccessProfile> {
+export async function loadAccessProfile(userId: string): Promise<AccessProfile> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) {
@@ -42,6 +41,3 @@ async function loadAccessProfileUncached(userId: string): Promise<AccessProfile>
   if (!data.is_active) return { status: "inactive" };
   return { status: "ready", role: data.role };
 }
-
-/** Request-scoped dedupe for RSC/route handlers (middleware still calls once per navigation). */
-export const loadAccessProfile = cache(loadAccessProfileUncached);

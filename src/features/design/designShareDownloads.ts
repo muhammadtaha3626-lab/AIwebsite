@@ -1,5 +1,7 @@
 /** Client-side helpers to share design previews with clients (PNG / PDF). */
 
+import html2canvas from "html2canvas";
+
 function isUsableLabel(value: string) {
   const trimmed = value.trim();
   if (!trimmed) return false;
@@ -678,7 +680,6 @@ export async function rasterizeHtmlToCanvas(
     iframe.style.height = `${fitted.height}px`;
     await new Promise((resolve) => window.setTimeout(resolve, 120));
 
-    const { default: html2canvas } = await import("html2canvas");
     return await html2canvas(target, {
       backgroundColor: "#ffffff",
       width: fitted.width,

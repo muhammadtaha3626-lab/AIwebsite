@@ -51,24 +51,20 @@ export function NotificationButton() {
 
   React.useEffect(() => {
     let cancelled = false;
-    // Defer so first paint / route data are not competing with the shell badge.
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const res = await fetch("/api/v1/agency/notifications");
-          if (!res.ok) return;
-          const body = await res.json();
-          if (!cancelled) {
-            setLive(body.notifications ?? []);
-          }
-        } catch {
-          // Keep fixture fallback when agency notifications are unavailable.
+    void (async () => {
+      try {
+        const res = await fetch("/api/v1/agency/notifications");
+        if (!res.ok) return;
+        const body = await res.json();
+        if (!cancelled) {
+          setLive(body.notifications ?? []);
         }
-      })();
-    }, 800);
+      } catch {
+        // Keep fixture fallback when agency notifications are unavailable.
+      }
+    })();
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, []);
 

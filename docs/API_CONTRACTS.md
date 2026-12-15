@@ -150,10 +150,7 @@ Resolve queue items (transcript linking, conflicts).
 ## 4b. Design concepts (Meet → PNG Yes/No)
 
 ### `GET /api/v1/design-concepts`
-Agency: optional `clientId` filter. Portal: scoped to membership client.
-
-- Default list (`?limit=`) returns **lightweight metadata** only (no `prototype_html`, preview data URLs, or `design_spec` blobs) so Design Review can paint quickly.
-- Detail hydrate: `?ids=<uuid>,<uuid>` (max 12) returns **preview** payloads (HTML + images) for the visible batch. Omits `design_spec` / WordPress packs; drops base64 PNGs when HTML is present.
+Agency: optional `clientId` filter. Portal: scoped to membership client. Returns design concept rows (previews may be stub until live Claude + renderer).
 
 ### `POST /api/v1/design-concepts/:conceptId/decide`
 Body: `{ decision: "approved"|"rejected", contentHash, feedback? }`.  

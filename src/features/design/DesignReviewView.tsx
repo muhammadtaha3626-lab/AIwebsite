@@ -86,12 +86,6 @@ type DesignConcept = {
   ai_backend?: string | null;
   design_provider?: string | null;
   design_provider_label?: string | null;
-  /** Slim phase1 metadata from list hydrate (transcript batching). */
-  design_spec?: {
-    phase1?: Record<string, unknown>;
-  } | null;
-  /** False until the heavy preview payload is fetched for this concept. */
-  preview_loaded?: boolean;
   wordpress_package?: {
     html?: string | null;
     css?: string | null;
@@ -214,20 +208,8 @@ function isAnthropicApiDesign(item: DesignConcept): boolean {
 }
 
 function transcriptKey(item: DesignConcept): string {
-  const fromPhase1 = (() => {
-    const spec = item.design_spec;
-    if (!spec || typeof spec !== "object") return null;
-    const phase1 = (spec as { phase1?: Record<string, unknown> }).phase1;
-    if (!phase1 || typeof phase1 !== "object") return null;
-    const id = phase1.drive_transcript_file_id;
-    const name = phase1.drive_transcript_file_name;
-    if (typeof id === "string" && id.trim()) return id.trim();
-    if (typeof name === "string" && name.trim()) return name.trim();
-    return null;
-  })();
   return (
     item.drive_transcript_file_id ||
-    fromPhase1 ||
     item.meeting_id ||
     item.drive_transcript_file_name ||
     `solo:${item.id}`
@@ -292,43 +274,20 @@ function pickParallelBatch(items: DesignConcept[]): {
     byProvider[provider] = candidates[0];
   }
 
-  // Only show Anthropic-key Claude for THIS transcript/meeting batch.
-  // Cross-batch fallback made Claude Design look "done" while personal API never ran.
   const apiInGroup = groupItems
+    .filter(isAnthropicApiDesign)
+    .sort(sortConceptsNewestFirst);
+  const apiFallback = items
     .filter(isAnthropicApiDesign)
     .sort(sortConceptsNewestFirst);
   return {
     groupKey,
     byProvider,
-    anthropicApi: apiInGroup[0] ?? null,
+    anthropicApi: apiInGroup[0] ?? apiFallback[0] ?? null,
   };
 }
 
-function conceptNeedsPreview(item: DesignConcept) {
-  return item.preview_loaded !== true;
-}
-
-function visibleConceptIds(
-  items: DesignConcept[],
-  reviewTab: DesignReviewTab,
-  selectedId: string,
-): string[] {
-  const batch = pickParallelBatch(items);
-  const ids = new Set<string>();
-  if (selectedId) ids.add(selectedId);
-  if (reviewTab === "claude") {
-    if (batch.anthropicApi) ids.add(batch.anthropicApi.id);
-  } else {
-    for (const provider of AGENT_COLUMNS) {
-      const concept = batch.byProvider[provider];
-      if (concept) ids.add(concept.id);
-    }
-  }
-  return Array.from(ids);
-}
-
 function conceptPreviewState(item: DesignConcept, viewport: "desktop" | "mobile") {
-  const previewPending = conceptNeedsPreview(item);
   const previewUrl =
     viewport === "mobile"
       ? item.mobile_preview_data_url
@@ -351,7 +310,6 @@ function conceptPreviewState(item: DesignConcept, viewport: "desktop" | "mobile"
     previewUrl,
     htmlPreview,
     useHtmlPreview,
-    previewPending,
     canExpand: useHtmlPreview || Boolean(previewUrl),
     canDownloadPng: Boolean(shareImageUrl || htmlPreview),
     canDownloadPdf: Boolean(shareImageUrl || htmlPreview),
@@ -372,13 +330,11 @@ function PreviewFrame(props: {
   fullscreen?: boolean;
 }) {
   const { item, viewport, fullscreen = false } = props;
-  const { previewUrl, htmlPreview, useHtmlPreview, previewPending } =
-    conceptPreviewState(item, viewport);
+  const { previewUrl, htmlPreview, useHtmlPreview } = conceptPreviewState(
+    item,
+    viewport,
+  );
   const generating = isGeneratingStatus(item.status);
-  const showPreviewLoader = generating || previewPending;
-  const loaderLabel = previewPending
-    ? "Loading preview…"
-    : "Generating preview…";
   const frameHeight = fullscreen
     ? "100%"
     : viewport === "mobile"
@@ -455,7 +411,7 @@ function PreviewFrame(props: {
             objectFit: "contain",
           }}
         />
-      ) : showPreviewLoader ? (
+      ) : generating ? (
         <Stack
           spacing={1.5}
           sx={{ width: "100%", p: { xs: 2, sm: 2.5 } }}
@@ -471,7 +427,7 @@ function PreviewFrame(props: {
           <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
             <CircularProgress size={16} />
             <Typography variant="body2" color="text.secondary">
-              {loaderLabel}
+              Generating preview…
             </Typography>
           </Stack>
         </Stack>
@@ -512,8 +468,6 @@ function PreviewFrame(props: {
 function DesignAgentBox(props: {
   provider: DesignProvider;
   item: DesignConcept | null;
-  /** True when another agent in this batch is still generating — empty slot may fill soon. */
-  expectingGeneration?: boolean;
   busy: boolean;
   shareBusy: "png" | "pdf" | null;
   onApprove: (item: DesignConcept) => void;
@@ -528,7 +482,6 @@ function DesignAgentBox(props: {
   const {
     provider,
     item,
-    expectingGeneration = false,
     busy,
     shareBusy,
     onApprove,
@@ -578,14 +531,16 @@ function DesignAgentBox(props: {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages, chatSending]);
 
-  // Parent already polls while generating; only refresh chat when fullscreen is open.
   React.useEffect(() => {
-    if (!fullscreenOpen || !item || !isGeneratingStatus(item.status)) return;
+    if (!item || !isGeneratingStatus(item.status)) return;
     const timer = window.setInterval(() => {
-      void loadChat(item.id).catch(() => undefined);
+      void onRefresh({ quiet: true }).catch(() => undefined);
+      if (fullscreenOpen) {
+        void loadChat(item.id).catch(() => undefined);
+      }
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [fullscreenOpen, item, loadChat]);
+  }, [fullscreenOpen, item, onRefresh, loadChat]);
 
   const sendChat = async () => {
     if (!item?.content_hash || !chatInput.trim() || chatSending) return;
@@ -655,44 +610,19 @@ function DesignAgentBox(props: {
         }}
       >
         <Typography variant="h6">{label}</Typography>
-        {expectingGeneration ? (
-          <>
-            <LinearProgress />
-            <Skeleton
-              variant="rounded"
-              animation="wave"
-              height={240}
-              sx={{ bgcolor: "action.hover" }}
-            />
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              justifyContent="center"
-            >
-              <CircularProgress size={16} />
-              <Typography variant="body2" color="text.secondary" align="center">
-                Waiting for {label} design concept…
-              </Typography>
-            </Stack>
-          </>
-        ) : (
-          <Box
-            sx={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              px: 2,
-              py: 6,
-            }}
-          >
-            <Typography variant="body2" color="text.secondary" align="center">
-              No {label} concept in this run. Approve the ready design, or start
-              a new transcript design to generate all three agents.
-            </Typography>
-          </Box>
-        )}
+        <LinearProgress />
+        <Skeleton
+          variant="rounded"
+          animation="wave"
+          height={240}
+          sx={{ bgcolor: "action.hover" }}
+        />
+        <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
+          <CircularProgress size={16} />
+          <Typography variant="body2" color="text.secondary" align="center">
+            Waiting for {label} design concept…
+          </Typography>
+        </Stack>
       </Paper>
     );
   }
@@ -1376,44 +1306,6 @@ export function DesignReviewView({ mode }: Props) {
   const [shareBusy, setShareBusy] = React.useState<"png" | "pdf" | null>(null);
   /** Default Grok so the existing 3-box review remains the landing view. */
   const [reviewTab, setReviewTab] = React.useState<DesignReviewTab>("grok");
-  const enrichInFlight = React.useRef<string>("");
-
-  const mergeConceptDetails = React.useCallback((details: DesignConcept[]) => {
-    if (!details.length) return;
-    setItems((prev) => {
-      const byId = new Map(details.map((row) => [row.id, row]));
-      return prev.map((row) => {
-        const detail = byId.get(row.id);
-        if (!detail) return row;
-        return { ...row, ...detail, preview_loaded: true };
-      });
-    });
-  }, []);
-
-  const enrichPreviews = React.useCallback(
-    async (list: DesignConcept[], nextSelectedId: string, tab: DesignReviewTab) => {
-      const ids = visibleConceptIds(list, tab, nextSelectedId).filter((id) => {
-        const row = list.find((item) => item.id === id);
-        return row ? conceptNeedsPreview(row) : false;
-      });
-      if (!ids.length) return;
-
-      const key = ids.slice().sort().join(",");
-      if (enrichInFlight.current === key) return;
-      enrichInFlight.current = key;
-      try {
-        const res = await fetch(
-          `/api/v1/design-concepts?ids=${encodeURIComponent(ids.join(","))}`,
-        );
-        const body = await res.json();
-        if (!res.ok) return;
-        mergeConceptDetails((body.items ?? []) as DesignConcept[]);
-      } finally {
-        if (enrichInFlight.current === key) enrichInFlight.current = "";
-      }
-    },
-    [mergeConceptDetails],
-  );
 
   const load = React.useCallback(async (options?: { quiet?: boolean }) => {
     if (!options?.quiet) {
@@ -1421,42 +1313,17 @@ export function DesignReviewView({ mode }: Props) {
       setLoadError(null);
     }
     try {
-      const res = await fetch("/api/v1/design-concepts?limit=24");
+      const res = await fetch("/api/v1/design-concepts?limit=60");
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error?.message ?? "Failed to load");
       const list = (body.items ?? []) as DesignConcept[];
-
+      setItems(list);
+      setLoadError(null);
       setSelectedId((prev) => {
         if (prev && list.some((i) => i.id === prev)) return prev;
         const reviewable = list.find((i) => isReviewable(i.status));
         return reviewable?.id ?? list[0]?.id ?? "";
       });
-      setItems((prev) => {
-        // Keep already-fetched previews across quiet polls.
-        if (!options?.quiet || !prev.length) return list;
-        const prevById = new Map(prev.map((row) => [row.id, row]));
-        return list.map((row) => {
-          const existing = prevById.get(row.id);
-          if (
-            existing?.preview_loaded &&
-            existing.content_hash === row.content_hash &&
-            existing.status === row.status
-          ) {
-            return {
-              ...row,
-              ...existing,
-              status: row.status,
-              content_hash: row.content_hash,
-              summary: row.summary,
-              title: row.title,
-              approval_status: row.approval_status,
-              preview_loaded: true,
-            };
-          }
-          return row;
-        });
-      });
-      setLoadError(null);
     } finally {
       if (!options?.quiet) setLoading(false);
     }
@@ -1471,41 +1338,35 @@ export function DesignReviewView({ mode }: Props) {
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const batch = React.useMemo(() => pickParallelBatch(items), [items]);
 
-  React.useEffect(() => {
-    if (!items.length) return;
-    void enrichPreviews(items, selectedId, reviewTab);
-  }, [items, selectedId, reviewTab, enrichPreviews]);
-
   const upsertConcept = React.useCallback((concept: DesignConcept) => {
     setItems((prev) => {
       const idx = prev.findIndex((row) => row.id === concept.id);
       if (idx >= 0) {
         const next = prev.slice();
-        next[idx] = { ...next[idx], ...concept, preview_loaded: true };
+        next[idx] = { ...next[idx], ...concept };
         return next;
       }
-      return [{ ...concept, preview_loaded: true }, ...prev];
+      return [concept, ...prev];
     });
     setSelectedId(concept.id);
   }, []);
 
-  const batchGenerating = React.useMemo(() => {
-    const visible = [
-      ...AGENT_COLUMNS.map((provider) => batch.byProvider[provider]),
-      batch.anthropicApi,
-    ];
-    return visible.some(
-      (concept) => concept && isGeneratingStatus(concept.status),
-    );
-  }, [batch]);
+  const anyGenerating = React.useMemo(
+    () =>
+      AGENT_COLUMNS.some((provider) => {
+        const concept = batch.byProvider[provider];
+        return concept ? isGeneratingStatus(concept.status) : false;
+      }) || items.some((item) => isGeneratingStatus(item.status)),
+    [batch.byProvider, items],
+  );
 
   React.useEffect(() => {
-    if (!batchGenerating) return;
+    if (!anyGenerating) return;
     const timer = window.setInterval(() => {
       void load({ quiet: true }).catch(() => undefined);
-    }, 5000);
+    }, 4000);
     return () => window.clearInterval(timer);
-  }, [batchGenerating, load]);
+  }, [anyGenerating, load]);
 
   const decide = async (decision: "approved" | "rejected") => {
     if (!selected?.content_hash) return;
@@ -1656,7 +1517,6 @@ export function DesignReviewView({ mode }: Props) {
                 key={provider}
                 provider={provider}
                 item={batch.byProvider[provider] ?? null}
-                expectingGeneration={batchGenerating}
                 busy={busy}
                 shareBusy={shareBusy}
                 onApprove={(item) => {
@@ -1677,7 +1537,7 @@ export function DesignReviewView({ mode }: Props) {
             ))}
           </Box>
         )
-      ) : !batch.anthropicApi ? (
+      ) : !batch.anthropicApi && !items.some(isAnthropicApiDesign) ? (
         <EmptyState
           title="No Claude design yet"
           description="When the Anthropic-key Claude design finishes for this transcript, the preview appears here for review, download, and approval."
@@ -1692,7 +1552,6 @@ export function DesignReviewView({ mode }: Props) {
           <DesignAgentBox
             provider="anthropic"
             item={batch.anthropicApi}
-            expectingGeneration={batchGenerating}
             busy={busy}
             shareBusy={shareBusy}
             onApprove={(item) => {

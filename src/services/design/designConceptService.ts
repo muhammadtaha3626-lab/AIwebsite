@@ -182,144 +182,18 @@ export async function enqueueDesignConceptFromMeetNotes(input: {
   return { conceptId: concept.id, triggered, accepted: true, reason };
 }
 
-/**
- * Columns for Design Review list — omits multi-MB HTML / preview / design_spec.
- * Prefer the fuller set; fall back when a live DB has not applied later migrations.
- */
-const DESIGN_CONCEPT_LIST_SELECTS = [
-  [
-    "id",
-    "client_id",
-    "project_id",
-    "meeting_id",
-    "transcript_id",
-    "version_number",
-    "parent_concept_id",
-    "source",
-    "status",
-    "title",
-    "summary",
-    "render_mode",
-    "content_hash",
-    "provider",
-    "model",
-    "prompt_version",
-    "live_ai",
-    "error_message",
-    "decision_feedback",
-    "client_email",
-    "drive_transcript_file_id",
-    "drive_transcript_file_name",
-    "design_version_label",
-    "approval_status",
-    // phase1 holds Drive transcript ids + ai_backend when top-level columns are null.
-    // Without this, Design Review splits one run into solo:* groups and Grok columns go empty.
-    "design_spec",
-    "created_at",
-    "updated_at",
-  ].join(","),
-  // Base table only (20261201010000) — always safe if design_concepts exists.
-  [
-    "id",
-    "client_id",
-    "project_id",
-    "meeting_id",
-    "transcript_id",
-    "version_number",
-    "parent_concept_id",
-    "source",
-    "status",
-    "title",
-    "summary",
-    "render_mode",
-    "content_hash",
-    "provider",
-    "model",
-    "prompt_version",
-    "live_ai",
-    "error_message",
-    "decision_feedback",
-    "design_spec",
-    "created_at",
-    "updated_at",
-  ].join(","),
-] as const;
-
-const DESIGN_CONCEPT_DETAIL_MAX_IDS = 12;
-
-/** Preview hydrate — HTML + images only; skips multi-MB design_spec / WordPress packs. */
-const DESIGN_CONCEPT_DETAIL_COLUMNS = [
-  "id",
-  "client_id",
-  "project_id",
-  "meeting_id",
-  "transcript_id",
-  "version_number",
-  "parent_concept_id",
-  "source",
-  "status",
-  "title",
-  "summary",
-  "render_mode",
-  "content_hash",
-  "provider",
-  "model",
-  "prompt_version",
-  "live_ai",
-  "error_message",
-  "decision_feedback",
-  "client_email",
-  "drive_transcript_file_id",
-  "drive_transcript_file_name",
-  "design_version_label",
-  "approval_status",
-  "created_at",
-  "updated_at",
-  "prototype_html",
-  "desktop_preview_data_url",
-  "mobile_preview_data_url",
-].join(",");
-
-type HydrateOptions = {
-  /**
-   * `list` — metadata only (no HTML / previews / design_spec).
-   * `preview` — HTML + preview images; skip WordPress packs from design_spec.
-   * `full` — include design_spec-derived WordPress / production fields.
-   */
-  mode?: "list" | "preview" | "full";
-  /** @deprecated Prefer `mode`. When false, behaves like `list`. */
-  includeHeavy?: boolean;
-};
-
 function hydrateDesignConceptRow(
   row: DesignConceptRow,
-  options: HydrateOptions = {},
 ): DesignConceptRow & Record<string, unknown> {
-  const mode: "list" | "preview" | "full" =
-    options.mode ??
-    (options.includeHeavy === false ? "list" : "full");
-  const includeSpec = mode === "full";
-  const includePreviews = mode === "preview" || mode === "full";
   const spec =
-    includeSpec && row.design_spec && typeof row.design_spec === "object"
+    row.design_spec && typeof row.design_spec === "object"
       ? (row.design_spec as Record<string, unknown>)
       : {};
   const phase1 =
     spec.phase1 && typeof spec.phase1 === "object"
       ? (spec.phase1 as Record<string, unknown>)
       : {};
-
-  const modelLower = String(row.model || "")
-    .trim()
-    .toLowerCase();
-  const aiBackendFromModel =
-    modelLower.startsWith("cursor-") || modelLower === "cursor-agent"
-      ? "cursor"
-      : modelLower.startsWith("claude-") || modelLower.startsWith("claude_")
-        ? "api"
-        : null;
-
-  const base: DesignConceptRow & Record<string, unknown> = {
+  return {
     ...row,
     client_email:
       (row as { client_email?: string | null }).client_email ??
@@ -379,89 +253,29 @@ function hydrateDesignConceptRow(
       (typeof (row as { ai_backend?: string | null }).ai_backend === "string"
         ? (row as { ai_backend?: string | null }).ai_backend
         : null) ??
-      aiBackendFromModel,
+      (String(row.model || "")
+        .trim()
+        .toLowerCase()
+        .startsWith("cursor-") ||
+      String(row.model || "")
+        .trim()
+        .toLowerCase() === "cursor-agent"
+        ? "cursor"
+        : String(row.model || "")
+              .trim()
+              .toLowerCase()
+              .startsWith("claude-") ||
+            String(row.model || "")
+              .trim()
+              .toLowerCase()
+              .startsWith("claude_")
+          ? "api"
+          : null),
     n8n_resume_url:
       (row as { n8n_resume_url?: string | null }).n8n_resume_url ??
       (typeof phase1.n8n_resume_url === "string"
         ? phase1.n8n_resume_url
         : null),
-  };
-
-  if (mode === "list") {
-    // Keep only phase1 metadata for batching (transcript id / ai_backend). Drop HTML blobs.
-    const slimPhase1: Record<string, string> = {};
-    for (const key of [
-      "client_email",
-      "drive_transcript_file_id",
-      "drive_transcript_file_name",
-      "drive_client_folder_id",
-      "drive_design_folder_id",
-      "design_version_label",
-      "design_provider",
-      "provider",
-      "ai_backend",
-      "approval_status",
-      "parent_concept_id",
-    ] as const) {
-      const value = phase1[key];
-      if (typeof value === "string" && value.trim()) {
-        slimPhase1[key] = value;
-      }
-    }
-    const slimSpec =
-      Object.keys(slimPhase1).length > 0
-        ? ({ phase1: slimPhase1 } as DesignConceptRow["design_spec"])
-        : ({} as DesignConceptRow["design_spec"]);
-    return {
-      ...base,
-      design_spec: slimSpec,
-      prototype_html: null,
-      desktop_preview_data_url: null,
-      mobile_preview_data_url: null,
-      wordpress_package: null,
-      production_html: null,
-      production_css: null,
-      production_javascript: null,
-      wordpress_custom_html: null,
-      wordpress_upload: null,
-      wordpress_page_url: null,
-      wordpress_edit_url: null,
-      preview_loaded: false,
-    };
-  }
-
-  const html = includePreviews ? (row.prototype_html ?? null) : null;
-  const hasHtml = Boolean(typeof html === "string" && html.trim());
-  // When HTML exists, drop base64 PNGs so the API response stays small.
-  const desktop =
-    includePreviews && !hasHtml ? (row.desktop_preview_data_url ?? null) : null;
-  const mobile =
-    includePreviews && !hasHtml ? (row.mobile_preview_data_url ?? null) : null;
-
-  if (mode === "preview") {
-    return {
-      ...base,
-      design_spec: {},
-      prototype_html: html,
-      desktop_preview_data_url: desktop,
-      mobile_preview_data_url: mobile,
-      wordpress_package: null,
-      production_html: null,
-      production_css: null,
-      production_javascript: null,
-      wordpress_custom_html: null,
-      wordpress_upload: null,
-      wordpress_page_url: null,
-      wordpress_edit_url: null,
-      preview_loaded: true,
-    };
-  }
-
-  return {
-    ...base,
-    prototype_html: html,
-    desktop_preview_data_url: desktop,
-    mobile_preview_data_url: mobile,
     wordpress_package:
       phase1.wordpress_package && typeof phase1.wordpress_package === "object"
         ? phase1.wordpress_package
@@ -492,28 +306,22 @@ function hydrateDesignConceptRow(
       typeof phase1.wordpress_edit_url === "string"
         ? phase1.wordpress_edit_url
         : null,
-    preview_loaded: true,
   };
 }
 
 /**
  * Finish generating revisions that are actually simple rename/add-nav edits.
- * Loads only the stuck candidates (not the whole list) and runs off the request path.
+ * Caps work so Design Review list stays fast.
  */
-async function recoverStuckSurgicalRevisionsByIds(
-  conceptIds: string[],
-): Promise<void> {
-  if (!conceptIds.length) return;
+async function recoverStuckSurgicalRevisions(
+  rows: DesignConceptRow[],
+): Promise<DesignConceptRow[]> {
   const supabase = getSupabaseServiceClient();
-  const { data } = await supabase
-    .from("design_concepts")
-    .select(
-      "id, client_id, parent_concept_id, status, design_spec, prototype_html, desktop_preview_data_url, mobile_preview_data_url, render_mode",
-    )
-    .in("id", conceptIds.slice(0, 3))
-    .in("status", ["generating", "queued", "rendering"]);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const candidates = rows
+    .filter((row) => ["generating", "queued", "rendering"].includes(row.status))
+    .slice(0, 3);
 
-  const candidates = (data ?? []) as DesignConceptRow[];
   for (const row of candidates) {
     const spec =
       row.design_spec && typeof row.design_spec === "object"
@@ -597,7 +405,13 @@ async function recoverStuckSurgicalRevisionsByIds(
         // Chat table may be unavailable; concept update still counts.
       }
     }
+    byId.set(
+      row.id,
+      hydrateDesignConceptRow(readyRow as DesignConceptRow) as DesignConceptRow,
+    );
   }
+
+  return rows.map((row) => byId.get(row.id) ?? row);
 }
 
 export async function listDesignConcepts(input: {
@@ -605,135 +419,41 @@ export async function listDesignConcepts(input: {
   limit?: number;
 }): Promise<DesignConceptRow[]> {
   const supabase = getSupabaseServiceClient();
-  const limit = input.limit ?? 50;
-  let data: unknown = null;
-  let lastError: unknown = null;
+  let query = supabase
+    .from("design_concepts")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(input.limit ?? 50);
 
-  for (const columns of DESIGN_CONCEPT_LIST_SELECTS) {
-    let query = supabase
-      .from("design_concepts")
-      .select(columns)
-      .order("created_at", { ascending: false })
-      .limit(limit);
-
-    if (input.clientId) {
-      query = query.eq("client_id", input.clientId);
-    }
-
-    const result = await query;
-    if (!result.error) {
-      data = result.data;
-      lastError = null;
-      break;
-    }
-    lastError = result.error;
+  if (input.clientId) {
+    query = query.eq("client_id", input.clientId);
   }
 
-  // Last resort: pull * then strip heavy fields in-process (slower, but restores UI).
-  if (lastError) {
-    let query = supabase
-      .from("design_concepts")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(limit);
-    if (input.clientId) {
-      query = query.eq("client_id", input.clientId);
-    }
-    const result = await query;
-    if (result.error) {
-      const detail =
-        typeof lastError === "object" &&
-        lastError &&
-        "message" in lastError &&
-        typeof (lastError as { message?: unknown }).message === "string"
-          ? (lastError as { message: string }).message
-          : "unknown database error";
-      throw new AppError(
-        "INTERNAL",
-        `Failed to list design concepts. (${detail})`,
-        { cause: result.error },
-      );
-    }
-    data = result.data;
-  }
-
-  const rows = ((data ?? []) as unknown as DesignConceptRow[]).map((row) =>
-    hydrateDesignConceptRow(row, { mode: "list" }),
-  ) as DesignConceptRow[];
-
-  const stuckIds = rows
-    .filter((row) =>
-      ["generating", "queued", "rendering"].includes(row.status),
-    )
-    .slice(0, 3)
-    .map((row) => row.id);
-
-  // Never block the list on surgical recovery (was up to 2.5s).
-  if (stuckIds.length) {
-    void recoverStuckSurgicalRevisionsByIds(stuckIds).catch(() => undefined);
-  }
-
-  return rows;
-}
-
-/**
- * Preview payloads for the visible Design Review batch only.
- * Caps IDs so a client cannot pull unbounded HTML blobs.
- * Omits design_spec; drops base64 preview images when HTML is present.
- */
-export async function getDesignConceptsByIds(input: {
-  ids: string[];
-  clientId?: string;
-}): Promise<DesignConceptRow[]> {
-  const ids = Array.from(
-    new Set(input.ids.map((id) => id.trim()).filter(Boolean)),
-  ).slice(0, DESIGN_CONCEPT_DETAIL_MAX_IDS);
-
-  if (!ids.length) return [];
-
-  const supabase = getSupabaseServiceClient();
-  let data: unknown = null;
-  let error: unknown = null;
-
-  {
-    let query = supabase
-      .from("design_concepts")
-      .select(DESIGN_CONCEPT_DETAIL_COLUMNS)
-      .in("id", ids);
-    if (input.clientId) {
-      query = query.eq("client_id", input.clientId);
-    }
-    const result = await query;
-    if (!result.error) {
-      data = result.data;
-    } else {
-      error = result.error;
-      let fallback = supabase.from("design_concepts").select("*").in("id", ids);
-      if (input.clientId) {
-        fallback = fallback.eq("client_id", input.clientId);
-      }
-      const full = await fallback;
-      if (full.error) {
-        throw new AppError(
-          "INTERNAL",
-          "Failed to load design concept details.",
-          { cause: full.error },
-        );
-      }
-      data = full.data;
-      error = null;
-    }
-  }
-
+  const { data, error } = await query;
   if (error) {
-    throw new AppError("INTERNAL", "Failed to load design concept details.", {
+    throw new AppError("INTERNAL", "Failed to list design concepts.", {
       cause: error,
     });
   }
+  const rows = ((data ?? []) as DesignConceptRow[]).map((row) =>
+    hydrateDesignConceptRow(row),
+  ) as DesignConceptRow[];
 
-  return ((data ?? []) as unknown as DesignConceptRow[]).map(
-    (row) => hydrateDesignConceptRow(row, { mode: "preview" }) as DesignConceptRow,
+  const hasStuck = rows.some((row) =>
+    ["generating", "queued", "rendering"].includes(row.status),
   );
+  if (!hasStuck) return rows;
+
+  try {
+    return await Promise.race([
+      recoverStuckSurgicalRevisions(rows),
+      new Promise<DesignConceptRow[]>((resolve) => {
+        setTimeout(() => resolve(rows), 2500);
+      }),
+    ]);
+  } catch {
+    return rows;
+  }
 }
 
 export async function getDesignConcept(
