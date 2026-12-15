@@ -138,6 +138,11 @@ describe("figma export safety", () => {
     await expect(htmlFetcher("https://cdn.example.com/a.png")).resolves.toBeNull();
   });
 
+  it("rejects AVIF bytes because Figma cannot paint them", () => {
+    const avif = Buffer.from("xxxxftypavifxxxx", "ascii");
+    expect(sniffImageType(avif)).toBeNull();
+  });
+
   it("refuses a short signing secret", () => {
     expect(() => assertExportSecret("short")).toThrow(AppError);
     expect(assertExportSecret(SECRET)).toBe(SECRET);

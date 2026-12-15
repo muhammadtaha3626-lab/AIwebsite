@@ -17,10 +17,7 @@ export function sniffImageType(buf: Buffer): string | null {
   if (buf.length > 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
     return "image/webp";
   }
-  if (buf.length > 16 && buf.subarray(4, 8).toString("ascii") === "ftyp") {
-    const brand = buf.subarray(8, 32).toString("ascii");
-    if (brand.includes("avif") || brand.includes("avis")) return "image/avif";
-  }
+  // AVIF is valid on the web, but Figma createImage cannot use it.
   return null;
 }
 
@@ -37,25 +34,41 @@ function dataImage(url: string): FetchedImage | null {
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
+function figmaSafeImageUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === "unsplash.com" || parsed.hostname.endsWith(".unsplash.com")) {
+      parsed.searchParams.set("fm", "jpg");
+      parsed.searchParams.delete("format");
+      return parsed.toString();
+    }
+  } catch {
+    return url;
+  }
+  return url;
+}
+
 /** Fetch a public image. Redirect targets are checked again so a public URL cannot pivot to a private host. */
 export function createPublicImageFetcher(fetchImpl: FetchLike = fetch): (url: string) => Promise<FetchedImage | null> {
   return async function fetchPublicImage(url: string): Promise<FetchedImage | null> {
-    let current = url;
+    let current = figmaSafeImageUrl(url);
     for (let hop = 0; hop < 3; hop++) {
       if (!isSafeAssetUrl(current) || current.startsWith("data:")) return null;
       const response = await fetchImpl(current, {
         redirect: "manual",
         signal: AbortSignal.timeout(12000),
         headers: {
-          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+          // Prefer formats Figma createImage can paint. AVIF is rejected on purpose.
+          Accept: "image/jpeg,image/png,image/webp,image/gif,*/*;q=0.1",
           "User-Agent":
-            "Mozilla/5.0 (compatible; AIWebsiteFigmaExport/1.0; +https://aiwebsite-jet.vercel.app)",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          Referer: "https://aiwebsite-jet.vercel.app/",
         },
       });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
         if (!location) return null;
-        current = new URL(location, current).toString();
+        current = figmaSafeImageUrl(new URL(location, current).toString());
         continue;
       }
       if (!response.ok) return null;
