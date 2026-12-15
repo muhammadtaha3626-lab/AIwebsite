@@ -1,7 +1,7 @@
 import { isSafeAssetUrl } from "./assetUrl";
 import type { ExportPage } from "./types";
 
-const MAX_BYTES = 800_000;
+const MAX_BYTES = 2_500_000;
 const MAX_IMAGES = 20;
 const MAX_TOTAL_BYTES = 8_000_000;
 
@@ -28,7 +28,7 @@ function dataImage(url: string): FetchedImage | null {
   const match = url.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i);
   if (!match) return null;
   const base64 = match[2].replace(/\s/g, "");
-  if (base64.length > 1_100_000) return null;
+  if (base64.length > 3_400_000) return null;
   const buf = Buffer.from(base64, "base64");
   const contentType = sniffImageType(buf);
   if (!contentType) return null;

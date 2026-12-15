@@ -31,7 +31,7 @@ function isPrivateIpv6(host: string): boolean {
 export function isSafeAssetUrl(url: string): boolean {
   if (!url || url.length > 2_000_000) return false;
   if (url.startsWith("data:image/")) {
-    return /^data:image\/[a-z0-9.+-]+;base64,/i.test(url) && url.length <= 1_500_000;
+    return /^data:image\/[a-z0-9.+-]+;base64,/i.test(url) && url.length <= 4_000_000;
   }
   let parsed: URL;
   try {
