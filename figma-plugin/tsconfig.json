@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "module": "none",
+    "lib": ["ES2017"],
+    "strict": true,
+    "noEmit": false,
+    "outDir": ".",
+    "rootDir": ".",
+    "skipLibCheck": true,
+    "types": [],
+    "forceConsistentCasingInFileNames": true
+  },
+  "files": ["code.ts"]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "AIWP Export to Figma",
+  "id": "aiwp-export-to-figma",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "networkAccess": {
+    "allowedDomains": ["https://localhost:3000"],
+    "reasoning": "Loads a short-lived website export from the AI website app. Add the deployed app origin here before using a non-local URL. Image bytes are fetched by that app, not from arbitrary hosts.",
+    "devAllowedDomains": ["http://localhost:3000", "http://127.0.0.1:3000"]
+  }
+}

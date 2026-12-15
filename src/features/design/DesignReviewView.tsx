@@ -57,6 +57,7 @@ import {
   preparePrototypeHtmlForPreview,
   safeDisplayText,
 } from "./designShareDownloads";
+import { FigmaExportButton } from "./FigmaExportButton";
 
 type DesignConcept = {
   id: string;
@@ -81,6 +82,8 @@ type DesignConcept = {
   approval_status?: string | null;
   provider?: string | null;
   model?: string | null;
+  /** cursor = Grok Designs; api = Anthropic-key Claude Design tab */
+  ai_backend?: string | null;
   design_provider?: string | null;
   design_provider_label?: string | null;
   wordpress_package?: {
@@ -173,6 +176,37 @@ function conceptProvider(item: DesignConcept): DesignProvider | null {
   );
 }
 
+/** Cursor/Grok-labeled models (Grok Designs tab), e.g. cursor-claude. */
+function isCursorGrokDesign(item: DesignConcept): boolean {
+  const model = String(item.model || "")
+    .trim()
+    .toLowerCase();
+  const backend = String(
+    (item as { ai_backend?: string | null }).ai_backend || "",
+  )
+    .trim()
+    .toLowerCase();
+  if (backend === "cursor") return true;
+  if (backend === "api") return false;
+  return model.startsWith("cursor-") || model === "cursor-agent";
+}
+
+/** Real Anthropic API Claude (Claude Design tab). */
+function isAnthropicApiDesign(item: DesignConcept): boolean {
+  if (conceptProvider(item) !== "anthropic") return false;
+  if (isCursorGrokDesign(item)) return false;
+  const model = String(item.model || "")
+    .trim()
+    .toLowerCase();
+  const backend = String(
+    (item as { ai_backend?: string | null }).ai_backend || "",
+  )
+    .trim()
+    .toLowerCase();
+  if (backend === "api") return true;
+  return /^claude[-_]/.test(model);
+}
+
 function transcriptKey(item: DesignConcept): string {
   return (
     item.drive_transcript_file_id ||
@@ -182,12 +216,25 @@ function transcriptKey(item: DesignConcept): string {
   );
 }
 
-/** Latest parallel batch (same transcript/meeting), one concept per agent. */
+function sortConceptsNewestFirst(a: DesignConcept, b: DesignConcept) {
+  const aR = activeConceptRank(a.status);
+  const bR = activeConceptRank(b.status);
+  if (aR !== bR) return bR - aR;
+  if ((b.version_number || 0) !== (a.version_number || 0)) {
+    return (b.version_number || 0) - (a.version_number || 0);
+  }
+  return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+}
+
+/** Latest parallel batch (same transcript/meeting), one concept per Grok agent. */
 function pickParallelBatch(items: DesignConcept[]): {
   groupKey: string;
   byProvider: Partial<Record<DesignProvider, DesignConcept>>;
+  anthropicApi: DesignConcept | null;
 } {
-  if (!items.length) return { groupKey: "", byProvider: {} };
+  if (!items.length) {
+    return { groupKey: "", byProvider: {}, anthropicApi: null };
+  }
 
   const groups = new Map<string, DesignConcept[]>();
   for (const item of items) {
@@ -209,22 +256,35 @@ function pickParallelBatch(items: DesignConcept[]): {
   const [groupKey, groupItems] = ranked[0];
   const byProvider: Partial<Record<DesignProvider, DesignConcept>> = {};
   for (const provider of AGENT_COLUMNS) {
-    const candidates = groupItems.filter(
-      (item) => conceptProvider(item) === provider,
-    );
-    if (!candidates.length) continue;
-    candidates.sort((a, b) => {
-      const aR = activeConceptRank(a.status);
-      const bR = activeConceptRank(b.status);
-      if (aR !== bR) return bR - aR;
-      if ((b.version_number || 0) !== (a.version_number || 0)) {
-        return (b.version_number || 0) - (a.version_number || 0);
+    const candidates = groupItems.filter((item) => {
+      if (conceptProvider(item) !== provider) return false;
+      // Grok Designs: Cursor/Grok models only. Anthropic-key Claude is its own tab.
+      if (isAnthropicApiDesign(item)) return false;
+      if (provider === "anthropic") {
+        const hasCursorClaude = groupItems.some(
+          (row) =>
+            conceptProvider(row) === "anthropic" && isCursorGrokDesign(row),
+        );
+        if (hasCursorClaude) return isCursorGrokDesign(item);
       }
-      return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+      return true;
     });
+    if (!candidates.length) continue;
+    candidates.sort(sortConceptsNewestFirst);
     byProvider[provider] = candidates[0];
   }
-  return { groupKey, byProvider };
+
+  const apiInGroup = groupItems
+    .filter(isAnthropicApiDesign)
+    .sort(sortConceptsNewestFirst);
+  const apiFallback = items
+    .filter(isAnthropicApiDesign)
+    .sort(sortConceptsNewestFirst);
+  return {
+    groupKey,
+    byProvider,
+    anthropicApi: apiInGroup[0] ?? apiFallback[0] ?? null,
+  };
 }
 
 function conceptPreviewState(item: DesignConcept, viewport: "desktop" | "mobile") {
@@ -568,6 +628,13 @@ function DesignAgentBox(props: {
   }
 
   const preview = conceptPreviewState(item, viewport);
+  const canFigmaExport = Boolean(
+    item.prototype_html?.trim() ||
+      item.wordpress_custom_html?.trim() ||
+      item.wordpress_package?.html?.trim() ||
+      item.wordpress_package?.custom_html?.trim() ||
+      item.production_html?.trim(),
+  );
   const displayTitle = safeDisplayText(
     item.title,
     safeDisplayText(item.design_version_label, "Website design concept"),
@@ -792,6 +859,11 @@ function DesignAgentBox(props: {
               </IconButton>
             </span>
           </Tooltip>
+
+          <FigmaExportButton
+            conceptId={item.id}
+            disabled={!canFigmaExport || isGeneratingStatus(item.status)}
+          />
 
           <Tooltip
             title={
@@ -1021,6 +1093,10 @@ function DesignAgentBox(props: {
             <ToggleButton value="desktop">Desktop</ToggleButton>
             <ToggleButton value="mobile">Mobile</ToggleButton>
           </ToggleButtonGroup>
+          <FigmaExportButton
+            conceptId={item.id}
+            disabled={!canFigmaExport || isGeneratingStatus(item.status)}
+          />
           <Tooltip title="Download PNG">
             <span>
               <IconButton
@@ -1461,10 +1537,10 @@ export function DesignReviewView({ mode }: Props) {
             ))}
           </Box>
         )
-      ) : !items.length ? (
+      ) : !batch.anthropicApi && !items.some(isAnthropicApiDesign) ? (
         <EmptyState
           title="No Claude design yet"
-          description="When Claude finishes a design concept for this transcript, the preview appears here for review, download, and approval."
+          description="When the Anthropic-key Claude design finishes for this transcript, the preview appears here for review, download, and approval."
         />
       ) : (
         <Box
@@ -1475,7 +1551,7 @@ export function DesignReviewView({ mode }: Props) {
         >
           <DesignAgentBox
             provider="anthropic"
-            item={batch.byProvider.anthropic ?? null}
+            item={batch.anthropicApi}
             busy={busy}
             shareBusy={shareBusy}
             onApprove={(item) => {

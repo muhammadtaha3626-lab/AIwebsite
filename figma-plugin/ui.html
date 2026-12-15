@@ -1,0 +1,82 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0;
+        padding: 16px;
+        font: 12px/1.4 Inter, sans-serif;
+        color: var(--figma-color-text, #111);
+        background: var(--figma-color-bg, #fff);
+      }
+      h1 { font-size: 14px; margin: 0 0 4px; }
+      p { margin: 0 0 12px; color: var(--figma-color-text-secondary, #555); }
+      label { display: block; font-weight: 600; margin: 10px 0 4px; }
+      input[type="text"], input[type="url"], textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px;
+        border: 1px solid var(--figma-color-border, #ccc);
+        border-radius: 6px;
+        background: var(--figma-color-bg, #fff);
+        color: inherit;
+        font: inherit;
+      }
+      textarea { min-height: 72px; resize: vertical; }
+      .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+      button {
+        font: inherit;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        padding: 8px 12px;
+        background: var(--figma-color-bg-brand, #0d99ff);
+        color: #fff;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: transparent;
+        color: inherit;
+        border-color: var(--figma-color-border, #ccc);
+      }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .pages { margin: 8px 0 0; padding: 0; list-style: none; }
+      .pages li { margin: 4px 0; }
+      .status { margin-top: 12px; white-space: pre-wrap; }
+      .ok { color: var(--figma-color-text-success, #087a3e); }
+      .bad { color: var(--figma-color-text-danger, #b42318); }
+      iframe.measure { position: absolute; left: -20000px; top: 0; border: 0; visibility: hidden; }
+    </style>
+  </head>
+  <body>
+    <h1>Export to Figma</h1>
+    <p>Paste the app URL and token from the website preview. Pages become editable frames. Existing canvas frames are not overwritten.</p>
+    <label for="apiBase">App URL</label>
+    <input id="apiBase" type="url" placeholder="https://your-app.example" />
+    <label for="token">Export token</label>
+    <textarea id="token" placeholder="Paste the export token"></textarea>
+    <div class="row">
+      <button id="load" type="button">Load pages</button>
+    </div>
+    <div id="chooser" hidden>
+      <label>Pages</label>
+      <ul id="pages" class="pages"></ul>
+      <label>Viewport</label>
+      <div class="row">
+        <label><input type="radio" name="viewport" value="desktop" checked /> Desktop 1440</label>
+        <label><input type="radio" name="viewport" value="tablet" /> Tablet 768</label>
+        <label><input type="radio" name="viewport" value="mobile" /> Mobile 390</label>
+      </div>
+      <div class="row">
+        <label><input id="createVersion" type="checkbox" checked /> Create a new version if this project is already on the canvas</label>
+      </div>
+      <div class="row">
+        <button id="import" type="button">Import selected pages</button>
+      </div>
+    </div>
+    <div id="status" class="status" role="status"></div>
+    <script src="convert.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>

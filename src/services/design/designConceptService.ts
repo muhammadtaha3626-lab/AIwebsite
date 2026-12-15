@@ -248,6 +248,29 @@ function hydrateDesignConceptRow(
         normalizeDesignProvider(phase1.provider) ??
         "anthropic",
     ),
+    ai_backend:
+      (typeof phase1.ai_backend === "string" ? phase1.ai_backend : null) ??
+      (typeof (row as { ai_backend?: string | null }).ai_backend === "string"
+        ? (row as { ai_backend?: string | null }).ai_backend
+        : null) ??
+      (String(row.model || "")
+        .trim()
+        .toLowerCase()
+        .startsWith("cursor-") ||
+      String(row.model || "")
+        .trim()
+        .toLowerCase() === "cursor-agent"
+        ? "cursor"
+        : String(row.model || "")
+              .trim()
+              .toLowerCase()
+              .startsWith("claude-") ||
+            String(row.model || "")
+              .trim()
+              .toLowerCase()
+              .startsWith("claude_")
+          ? "api"
+          : null),
     n8n_resume_url:
       (row as { n8n_resume_url?: string | null }).n8n_resume_url ??
       (typeof phase1.n8n_resume_url === "string"
@@ -926,15 +949,25 @@ export async function applyDesignConceptWorkflowCallback(input: {
       normalizeDesignProvider(result.provider) ??
       normalizeDesignProvider(result.design_provider) ??
       "anthropic";
+    const modelHint = asString(result.model) || "";
+    const aiBackend =
+      asString(result.ai_backend) ||
+      (modelHint.toLowerCase().startsWith("cursor-") ||
+      modelHint.toLowerCase() === "cursor-agent"
+        ? "cursor"
+        : modelHint.toLowerCase().startsWith("claude")
+          ? "api"
+          : "cursor");
 
     // Prefer content_hash / design_spec until Drive columns are migrated live.
-    // Hash includes provider so Claude/ChatGPT/Gemini concepts stay distinct.
+    // Hash includes provider + ai_backend so Grok Claude and Anthropic-key Claude stay distinct.
     const contentHash =
       asString(result.content_hash) ??
       hashContent([
         driveTranscriptFileId,
         asString(result.design_version_label) || "v1",
         provider,
+        aiBackend,
         "client_drive_transcript",
       ]);
 
@@ -950,24 +983,37 @@ export async function applyDesignConceptWorkflowCallback(input: {
     if (!existingByTranscript?.id) {
       const { data: bySpec } = await supabase
         .from("design_concepts")
-        .select("id, status, provider, design_spec")
+        .select("id, status, provider, model, design_spec")
         .filter(
           "design_spec->phase1->>drive_transcript_file_id",
           "eq",
           driveTranscriptFileId,
         )
         .order("created_at", { ascending: false })
-        .limit(10);
+        .limit(20);
       const match = (bySpec ?? []).find((row) => {
+        const phase1 =
+          row.design_spec &&
+          typeof row.design_spec === "object" &&
+          (row.design_spec as { phase1?: Record<string, unknown> }).phase1 &&
+          typeof (row.design_spec as { phase1?: Record<string, unknown> })
+            .phase1 === "object"
+            ? ((row.design_spec as { phase1: Record<string, unknown> })
+                .phase1 as Record<string, unknown>)
+            : {};
         const rowProvider =
           normalizeDesignProvider(row.provider) ??
-          normalizeDesignProvider(
-            row.design_spec &&
-              typeof row.design_spec === "object" &&
-              (row.design_spec as { phase1?: { design_provider?: string } })
-                .phase1?.design_provider,
-          );
-        return rowProvider === provider;
+          normalizeDesignProvider(phase1.design_provider);
+        if (rowProvider !== provider) return false;
+        const rowModel = String(row.model || "").toLowerCase();
+        const rowBackend =
+          (typeof phase1.ai_backend === "string" ? phase1.ai_backend : null) ||
+          (rowModel.startsWith("cursor-") || rowModel === "cursor-agent"
+            ? "cursor"
+            : rowModel.startsWith("claude")
+              ? "api"
+              : "cursor");
+        return rowBackend === aiBackend;
       });
       existingByTranscript = match ?? null;
     }
@@ -996,9 +1042,15 @@ export async function applyDesignConceptWorkflowCallback(input: {
       );
       // Allocate a meeting-scoped version so parallel providers never collide
       // on UNIQUE (meeting_id, version_number). Provider ordinal keeps
-      // simultaneous Claude/ChatGPT/Gemini inserts distinct when they share max.
+      // simultaneous Claude/ChatGPT/Gemini (+ Anthropic-key Claude) inserts distinct.
       const providerOrdinal =
-        provider === "openai" ? 2 : provider === "gemini" ? 3 : 1;
+        provider === "openai"
+          ? 2
+          : provider === "gemini"
+            ? 3
+            : aiBackend === "api"
+              ? 4
+              : 1;
       let versionNumber = providerOrdinal;
       if (meetingId) {
         const { data: maxRow } = await supabase
@@ -1057,6 +1109,7 @@ export async function applyDesignConceptWorkflowCallback(input: {
               design_version_label: asString(result.design_version_label),
               design_provider: provider,
               provider,
+              ai_backend: aiBackend,
               parent_concept_id: parentConceptId,
               rejection_feedback: asString(result.rejection_feedback),
               approval_status: "pending",
@@ -1271,6 +1324,17 @@ export async function applyDesignConceptWorkflowCallback(input: {
               normalizeDesignProvider(result.provider) ??
               normalizeDesignProvider(result.design_provider) ??
               "anthropic",
+            ai_backend:
+              asString(result.ai_backend) ||
+              (String(asString(result.model) || "")
+                .toLowerCase()
+                .startsWith("cursor-")
+                ? "cursor"
+                : String(asString(result.model) || "")
+                      .toLowerCase()
+                      .startsWith("claude")
+                  ? "api"
+                  : null),
             parent_concept_id: asString(result.parent_concept_id),
             rejection_feedback: asString(result.rejection_feedback),
             n8n_execution_id:
