@@ -1,5 +1,5 @@
 import { isSafeAssetUrl } from "./assetUrl";
-import type { ExportPage } from "./types";
+import type { ExportAsset, ExportPage } from "./types";
 
 const MAX_BYTES = 2_500_000;
 const MAX_IMAGES = 80;
@@ -14,10 +14,7 @@ export function sniffImageType(buf: Buffer): string | null {
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
   const head = buf.subarray(0, 6).toString("ascii");
   if (head === "GIF87a" || head === "GIF89a") return "image/gif";
-  if (buf.length > 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
-    return "image/webp";
-  }
-  // AVIF is valid on the web, but Figma createImage cannot use it.
+  // Skip WebP/AVIF: some Figma builds paint WebP inconsistently, and AVIF never works.
   return null;
 }
 
@@ -56,10 +53,10 @@ export function createPublicImageFetcher(fetchImpl: FetchLike = fetch): (url: st
       if (!isSafeAssetUrl(current) || current.startsWith("data:")) return null;
       const response = await fetchImpl(current, {
         redirect: "manual",
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(8000),
         headers: {
-          // Prefer formats Figma createImage can paint. AVIF is rejected on purpose.
-          Accept: "image/jpeg,image/png,image/webp,image/gif,*/*;q=0.1",
+          // JPEG/PNG/GIF only. Unsplash/Pexels otherwise return AVIF/WebP that Figma drops.
+          Accept: "image/jpeg,image/png,image/gif",
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
           Referer: "https://aiwebsite-jet.vercel.app/",
@@ -84,6 +81,41 @@ export function createPublicImageFetcher(fetchImpl: FetchLike = fetch): (url: st
   };
 }
 
+export function embedAssets(html: string, assets: ExportAsset[]): string {
+  let next = String(html || "");
+  const ready = assets
+    .filter((asset) => asset?.url && asset.base64)
+    .slice()
+    .sort((a, b) => b.url.length - a.url.length);
+  for (const asset of ready) {
+    const mime =
+      asset.contentType && asset.contentType.startsWith("image/")
+        ? asset.contentType
+        : "image/jpeg";
+    next = next.split(asset.url).join(`data:${mime};base64,${asset.base64}`);
+  }
+  return next;
+}
+
+async function mapPool<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let index = 0;
+  async function run() {
+    while (index < items.length) {
+      const current = index;
+      index += 1;
+      results[current] = await worker(items[current]);
+    }
+  }
+  const runners = Array.from({ length: Math.min(limit, items.length) }, () => run());
+  await Promise.all(runners);
+  return results;
+}
+
 /**
  * Attach image bytes once per unique URL so shared photos across pages
  * do not burn the export budget five times.
@@ -103,13 +135,32 @@ export async function attachImageData(
     }
   }
 
+  const fetched = await mapPool(uniqueUrls, 6, async (url) => {
+    if (url.startsWith("data:image/")) {
+      const got = dataImage(url);
+      if (!got) warnings.push(`Image could not be loaded: ${url.slice(0, 80)}`);
+      return [url, got] as const;
+    }
+    try {
+      const got = await fetchImage(url);
+      if (!got) warnings.push(`Image could not be loaded: ${url}`);
+      return [url, got] as const;
+    } catch {
+      warnings.push(`Image could not be loaded: ${url}`);
+      return [url, null] as const;
+    }
+  });
+
   const cache = new Map<string, FetchedImage | null>();
   let count = 0;
   let bytes = 0;
   let truncated = false;
-
-  for (const url of uniqueUrls) {
-    if (count >= MAX_IMAGES || bytes >= MAX_TOTAL_BYTES) {
+  for (const [url, got] of fetched) {
+    if (!got) {
+      cache.set(url, null);
+      continue;
+    }
+    if (count >= MAX_IMAGES || bytes + got.base64.length > MAX_TOTAL_BYTES) {
       if (!truncated) {
         warnings.push("Some images were skipped because the export is large.");
         truncated = true;
@@ -117,33 +168,22 @@ export async function attachImageData(
       cache.set(url, null);
       continue;
     }
-
-    let got: FetchedImage | null = null;
-    if (url.startsWith("data:image/")) {
-      got = dataImage(url);
-      if (!got) warnings.push(`Image could not be loaded: ${url.slice(0, 80)}`);
-    } else {
-      try {
-        got = await fetchImage(url);
-      } catch {
-        got = null;
-      }
-      if (!got) warnings.push(`Image could not be loaded: ${url}`);
-    }
-
     cache.set(url, got);
-    if (got) {
-      count += 1;
-      bytes += got.base64.length;
-    }
+    count += 1;
+    bytes += got.base64.length;
   }
 
-  return pages.map((page) => ({
-    ...page,
-    assets: page.assets.map((asset) => {
+  return pages.map((page) => {
+    const assets = page.assets.map((asset) => {
       const got = cache.get(asset.url) ?? null;
       if (!got) return { url: asset.url, base64: null, contentType: null };
       return { url: asset.url, base64: got.base64, contentType: got.contentType };
-    }),
-  }));
+    });
+    return {
+      ...page,
+      assets,
+      html: embedAssets(page.html, assets),
+      css: embedAssets(page.css, assets),
+    };
+  });
 }

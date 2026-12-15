@@ -138,9 +138,11 @@ describe("figma export safety", () => {
     await expect(htmlFetcher("https://cdn.example.com/a.png")).resolves.toBeNull();
   });
 
-  it("rejects AVIF bytes because Figma cannot paint them", () => {
+  it("rejects AVIF and WebP bytes because Figma import needs JPEG/PNG/GIF", () => {
     const avif = Buffer.from("xxxxftypavifxxxx", "ascii");
+    const webp = Buffer.from("RIFF....WEBP....", "ascii");
     expect(sniffImageType(avif)).toBeNull();
+    expect(sniffImageType(webp)).toBeNull();
   });
 
   it("refuses a short signing secret", () => {
@@ -314,7 +316,7 @@ describe("figma export tokens and access", () => {
     expect(verifyExportToken(token, SECRET, 1_000).conceptId).toBe(CONCEPT_ID);
   });
 
-  it("loads a shared image once and reuses it on every page", async () => {
+  it("loads a shared image once and embeds it into every page", async () => {
     const warnings: string[] = [];
     let fetches = 0;
     const pages = await attachImageData(
@@ -343,6 +345,8 @@ describe("figma export tokens and access", () => {
     expect(fetches).toBe(1);
     expect(pages[0].assets[0].base64).toBe(PNG.toString("base64"));
     expect(pages[1].assets[0].base64).toBe(PNG.toString("base64"));
+    expect(pages[0].html).toContain("data:image/png;base64,");
+    expect(pages[0].html).not.toContain("https://cdn.example.com/shared.jpg");
     expect(warnings).toEqual([]);
   });
 
