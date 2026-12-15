@@ -86,6 +86,10 @@ type DesignConcept = {
   ai_backend?: string | null;
   design_provider?: string | null;
   design_provider_label?: string | null;
+  /** Slim phase1 metadata from list hydrate (transcript batching). */
+  design_spec?: {
+    phase1?: Record<string, unknown>;
+  } | null;
   /** False until the heavy preview payload is fetched for this concept. */
   preview_loaded?: boolean;
   wordpress_package?: {

@@ -389,7 +389,7 @@ function hydrateDesignConceptRow(
 
   if (mode === "list") {
     // Keep only phase1 metadata for batching (transcript id / ai_backend). Drop HTML blobs.
-    const slimPhase1: Record<string, unknown> = {};
+    const slimPhase1: Record<string, string> = {};
     for (const key of [
       "client_email",
       "drive_transcript_file_id",
@@ -403,11 +403,18 @@ function hydrateDesignConceptRow(
       "approval_status",
       "parent_concept_id",
     ] as const) {
-      if (phase1[key] != null) slimPhase1[key] = phase1[key];
+      const value = phase1[key];
+      if (typeof value === "string" && value.trim()) {
+        slimPhase1[key] = value;
+      }
     }
+    const slimSpec =
+      Object.keys(slimPhase1).length > 0
+        ? ({ phase1: slimPhase1 } as DesignConceptRow["design_spec"])
+        : ({} as DesignConceptRow["design_spec"]);
     return {
       ...base,
-      design_spec: Object.keys(slimPhase1).length ? { phase1: slimPhase1 } : {},
+      design_spec: slimSpec,
       prototype_html: null,
       desktop_preview_data_url: null,
       mobile_preview_data_url: null,
