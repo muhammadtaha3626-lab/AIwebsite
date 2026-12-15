@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Button, Grid, Stack } from "@mui/material";
 import type { GridColDef } from "@mui/x-data-grid";
 import {
-  DataTable,
   FixtureBanner,
   LoadingSkeleton,
   PageHeader,
@@ -17,6 +17,14 @@ import {
   clientTableFixtures,
   dashboardStatFixtures,
 } from "@/features/dashboard/fixtures";
+
+const DataTable = dynamic(
+  () => import("@/components/ui").then((mod) => ({ default: mod.DataTable })),
+  {
+    loading: () => <LoadingSkeleton variant="table" />,
+    ssr: false,
+  },
+);
 
 const columns: GridColDef[] = [
   { field: "displayName", headerName: "Client", flex: 1, minWidth: 180 },

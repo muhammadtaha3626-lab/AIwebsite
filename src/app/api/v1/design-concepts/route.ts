@@ -4,12 +4,27 @@ import { requireAgencySession } from "@/lib/api/agencyGuard";
 import { requirePortalSession } from "@/lib/api/portalGuard";
 import { getSessionUser } from "@/lib/auth/session";
 import { isAgencyRole, isClientRole } from "@/lib/auth/roles";
-import { listDesignConcepts } from "@/services/design/designConceptService";
+import {
+  getDesignConceptsByIds,
+  listDesignConcepts,
+} from "@/services/design/designConceptService";
 import { AppError } from "@/lib/errors";
+
+const uuidList = z
+  .string()
+  .optional()
+  .transform((value) =>
+    (value ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.string().uuid()).max(12));
 
 const querySchema = z.object({
   clientId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
+  ids: uuidList,
 });
 
 export async function GET(request: Request) {
@@ -23,10 +38,21 @@ export async function GET(request: Request) {
     const query = querySchema.parse({
       clientId: url.searchParams.get("clientId") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
+      ids: url.searchParams.get("ids") ?? undefined,
     });
+
+    const detailIds = query.ids;
 
     if (isAgencyRole(session.role)) {
       await requireAgencySession();
+      if (detailIds.length) {
+        return jsonOk({
+          items: await getDesignConceptsByIds({
+            ids: detailIds,
+            clientId: query.clientId,
+          }),
+        });
+      }
       return jsonOk({
         items: await listDesignConcepts({
           clientId: query.clientId,
@@ -37,6 +63,14 @@ export async function GET(request: Request) {
 
     if (isClientRole(session.role)) {
       const portal = await requirePortalSession();
+      if (detailIds.length) {
+        return jsonOk({
+          items: await getDesignConceptsByIds({
+            ids: detailIds,
+            clientId: portal.clientId,
+          }),
+        });
+      }
       return jsonOk({
         items: await listDesignConcepts({
           clientId: portal.clientId,

@@ -169,6 +169,12 @@
 - **Status:** Accepted
 - **Pending live verification:** Re-import `54`; apply migration `20261209040000`; OpenAI + Gemini keys in n8n; one transcript produces three Design Review rows.
 
+### ADR-046 — Dashboard load performance (slim Design Review payloads)
+- **Date:** 2026-12-15
+- **Decision:** Design Review list API returns metadata-only rows; full HTML/preview/`design_spec` blobs load via `?ids=` for the visible batch only. Surgical stuck-revision recovery is non-blocking. Session/role lookups use React `cache` per request; MUI package imports are optimized; heavy Design Review / Data Grid views are dynamically imported.
+- **Rationale:** Selecting `*` for up to 60 concepts (multi-MB HTML + base64 previews) made login→dashboard and Design Review navigation feel stuck; recovery could add up to 2.5s on every list call.
+- **Status:** Accepted
+
 ### ADR-012 — n8n hosting
 - **Decision:** Self-hosted n8n with Docker for development and recommended production. Persistent storage and secure configuration. Importable workflow JSON. Credential manager for external API keys.
 - **Status:** Accepted

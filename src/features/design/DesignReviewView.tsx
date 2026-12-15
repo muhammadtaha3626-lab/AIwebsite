@@ -86,6 +86,8 @@ type DesignConcept = {
   ai_backend?: string | null;
   design_provider?: string | null;
   design_provider_label?: string | null;
+  /** False until the heavy preview payload is fetched for this concept. */
+  preview_loaded?: boolean;
   wordpress_package?: {
     html?: string | null;
     css?: string | null;
@@ -287,7 +289,31 @@ function pickParallelBatch(items: DesignConcept[]): {
   };
 }
 
+function conceptNeedsPreview(item: DesignConcept) {
+  return item.preview_loaded !== true;
+}
+
+function visibleConceptIds(
+  items: DesignConcept[],
+  reviewTab: DesignReviewTab,
+  selectedId: string,
+): string[] {
+  const batch = pickParallelBatch(items);
+  const ids = new Set<string>();
+  if (selectedId) ids.add(selectedId);
+  if (reviewTab === "claude") {
+    if (batch.anthropicApi) ids.add(batch.anthropicApi.id);
+  } else {
+    for (const provider of AGENT_COLUMNS) {
+      const concept = batch.byProvider[provider];
+      if (concept) ids.add(concept.id);
+    }
+  }
+  return Array.from(ids);
+}
+
 function conceptPreviewState(item: DesignConcept, viewport: "desktop" | "mobile") {
+  const previewPending = conceptNeedsPreview(item);
   const previewUrl =
     viewport === "mobile"
       ? item.mobile_preview_data_url
@@ -310,6 +336,7 @@ function conceptPreviewState(item: DesignConcept, viewport: "desktop" | "mobile"
     previewUrl,
     htmlPreview,
     useHtmlPreview,
+    previewPending,
     canExpand: useHtmlPreview || Boolean(previewUrl),
     canDownloadPng: Boolean(shareImageUrl || htmlPreview),
     canDownloadPdf: Boolean(shareImageUrl || htmlPreview),
@@ -330,11 +357,13 @@ function PreviewFrame(props: {
   fullscreen?: boolean;
 }) {
   const { item, viewport, fullscreen = false } = props;
-  const { previewUrl, htmlPreview, useHtmlPreview } = conceptPreviewState(
-    item,
-    viewport,
-  );
+  const { previewUrl, htmlPreview, useHtmlPreview, previewPending } =
+    conceptPreviewState(item, viewport);
   const generating = isGeneratingStatus(item.status);
+  const showPreviewLoader = generating || previewPending;
+  const loaderLabel = previewPending
+    ? "Loading preview…"
+    : "Generating preview…";
   const frameHeight = fullscreen
     ? "100%"
     : viewport === "mobile"
@@ -411,7 +440,7 @@ function PreviewFrame(props: {
             objectFit: "contain",
           }}
         />
-      ) : generating ? (
+      ) : showPreviewLoader ? (
         <Stack
           spacing={1.5}
           sx={{ width: "100%", p: { xs: 2, sm: 2.5 } }}
@@ -427,7 +456,7 @@ function PreviewFrame(props: {
           <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
             <CircularProgress size={16} />
             <Typography variant="body2" color="text.secondary">
-              Generating preview…
+              {loaderLabel}
             </Typography>
           </Stack>
         </Stack>
@@ -1306,6 +1335,44 @@ export function DesignReviewView({ mode }: Props) {
   const [shareBusy, setShareBusy] = React.useState<"png" | "pdf" | null>(null);
   /** Default Grok so the existing 3-box review remains the landing view. */
   const [reviewTab, setReviewTab] = React.useState<DesignReviewTab>("grok");
+  const enrichInFlight = React.useRef<string>("");
+
+  const mergeConceptDetails = React.useCallback((details: DesignConcept[]) => {
+    if (!details.length) return;
+    setItems((prev) => {
+      const byId = new Map(details.map((row) => [row.id, row]));
+      return prev.map((row) => {
+        const detail = byId.get(row.id);
+        if (!detail) return row;
+        return { ...row, ...detail, preview_loaded: true };
+      });
+    });
+  }, []);
+
+  const enrichPreviews = React.useCallback(
+    async (list: DesignConcept[], nextSelectedId: string, tab: DesignReviewTab) => {
+      const ids = visibleConceptIds(list, tab, nextSelectedId).filter((id) => {
+        const row = list.find((item) => item.id === id);
+        return row ? conceptNeedsPreview(row) : false;
+      });
+      if (!ids.length) return;
+
+      const key = ids.slice().sort().join(",");
+      if (enrichInFlight.current === key) return;
+      enrichInFlight.current = key;
+      try {
+        const res = await fetch(
+          `/api/v1/design-concepts?ids=${encodeURIComponent(ids.join(","))}`,
+        );
+        const body = await res.json();
+        if (!res.ok) return;
+        mergeConceptDetails((body.items ?? []) as DesignConcept[]);
+      } finally {
+        if (enrichInFlight.current === key) enrichInFlight.current = "";
+      }
+    },
+    [mergeConceptDetails],
+  );
 
   const load = React.useCallback(async (options?: { quiet?: boolean }) => {
     if (!options?.quiet) {
@@ -1317,13 +1384,38 @@ export function DesignReviewView({ mode }: Props) {
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error?.message ?? "Failed to load");
       const list = (body.items ?? []) as DesignConcept[];
-      setItems(list);
-      setLoadError(null);
+
       setSelectedId((prev) => {
         if (prev && list.some((i) => i.id === prev)) return prev;
         const reviewable = list.find((i) => isReviewable(i.status));
         return reviewable?.id ?? list[0]?.id ?? "";
       });
+      setItems((prev) => {
+        // Keep already-fetched previews across quiet polls.
+        if (!options?.quiet || !prev.length) return list;
+        const prevById = new Map(prev.map((row) => [row.id, row]));
+        return list.map((row) => {
+          const existing = prevById.get(row.id);
+          if (
+            existing?.preview_loaded &&
+            existing.content_hash === row.content_hash &&
+            existing.status === row.status
+          ) {
+            return {
+              ...row,
+              ...existing,
+              status: row.status,
+              content_hash: row.content_hash,
+              summary: row.summary,
+              title: row.title,
+              approval_status: row.approval_status,
+              preview_loaded: true,
+            };
+          }
+          return row;
+        });
+      });
+      setLoadError(null);
     } finally {
       if (!options?.quiet) setLoading(false);
     }
@@ -1338,15 +1430,20 @@ export function DesignReviewView({ mode }: Props) {
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const batch = React.useMemo(() => pickParallelBatch(items), [items]);
 
+  React.useEffect(() => {
+    if (!items.length) return;
+    void enrichPreviews(items, selectedId, reviewTab);
+  }, [items, selectedId, reviewTab, enrichPreviews]);
+
   const upsertConcept = React.useCallback((concept: DesignConcept) => {
     setItems((prev) => {
       const idx = prev.findIndex((row) => row.id === concept.id);
       if (idx >= 0) {
         const next = prev.slice();
-        next[idx] = { ...next[idx], ...concept };
+        next[idx] = { ...next[idx], ...concept, preview_loaded: true };
         return next;
       }
-      return [concept, ...prev];
+      return [{ ...concept, preview_loaded: true }, ...prev];
     });
     setSelectedId(concept.id);
   }, []);
