@@ -201,10 +201,52 @@ describe("figma export pages", () => {
     expect(pages.map((page) => page.name)).toEqual(["Home", "About"]);
     expect(pages[0].html).toContain("Welcome");
     expect(pages[0].html).toContain("<style>");
+    expect(pages[0].html).toContain("aiwp-figma-reveal");
     expect(pages[1].html).toContain("About us");
     expect(pages[1].html).toContain("class=\"page active is-active\"");
     expect(pages[1].html).toContain("<header>");
     expect(pages[1].html).not.toContain("Welcome");
+  });
+
+  it("keeps the body visible when header/footer sit outside a hidden .page", () => {
+    const { pages } = buildExportPages({
+      title: "Fresh Basket",
+      prototypeHtml: `<!doctype html><html><head><style>
+        .page{display:none!important}.page.active{display:block}
+        header,footer{display:block}
+      </style></head><body>
+        <header>Fresh Basket Nav</header>
+        <div class="page" id="home"><div class="hero"><h1>Your everyday groceries</h1></div><section>Categories</section></div>
+        <div class="page" id="shop"><h1>Shop aisle</h1></div>
+        <footer>Footer links</footer>
+      </body></html>`,
+      designSpec: null,
+    });
+    expect(pages.map((page) => page.name)).toEqual(["Home", "Shop"]);
+    expect(pages[0].html).toContain("Your everyday groceries");
+    expect(pages[0].html).toContain("Categories");
+    expect(pages[0].html).toContain("Fresh Basket Nav");
+    expect(pages[0].html).toContain("Footer links");
+    expect(pages[0].html).toContain("aiwp-figma-reveal");
+    expect(pages[0].html).toMatch(/class="[^"]*\bactive\b/);
+    expect(pages[1].html).toContain("Shop aisle");
+    expect(pages[1].html).not.toContain("Your everyday groceries");
+  });
+
+  it("reveals a single hidden home page when class comes before id and active is missing", () => {
+    const { pages } = buildExportPages({
+      title: "Fresh Basket",
+      prototypeHtml: `<!doctype html><html><head><style>.page{display:none}.page.active{display:block}</style></head><body>
+        <header>Nav</header>
+        <section class="page" id="home"><h1>Hero body</h1></section>
+        <footer>Foot</footer>
+      </body></html>`,
+      designSpec: null,
+    });
+    expect(pages).toHaveLength(1);
+    expect(pages[0].html).toContain("Hero body");
+    expect(pages[0].html).toMatch(/class="[^"]*\bactive\b/);
+    expect(pages[0].html).toContain("display:block!important");
   });
 
   it("splits explicit figma page markers", () => {
@@ -401,6 +443,7 @@ describe("html to figma tree", () => {
     expect(doc).toContain("width=390");
     expect(doc).not.toContain("<script");
     expect(doc).not.toContain("onclick");
+    expect(doc).toContain("aiwp-figma-reveal");
     expect(prepareSrcdoc("<p>Desktop</p>", "", 1440)).toContain("width=1440");
   });
 

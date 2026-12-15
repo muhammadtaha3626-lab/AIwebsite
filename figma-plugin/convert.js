@@ -97,13 +97,20 @@
     const width = Number(viewportWidth) || 1440;
     const safeHtml = sanitizeHtml(html);
     const safeCss = sanitizeCss(css);
+    // AIWP multi-page prototypes hide .page until JS adds .active. Scripts are
+    // stripped for Figma, which left header/footer visible and the body blank.
+    const reveal =
+      '<style id="aiwp-figma-reveal">' +
+      ".page,[data-page],[data-key],#home,#page-home{display:block!important;visibility:visible!important;opacity:1!important;height:auto!important;max-height:none!important;overflow:visible!important}" +
+      "</style>";
     const injected =
       '<meta name="viewport" content="width=' +
       width +
       '">' +
       '<style id="aiwp-export-css">html,body{margin:0;}' +
       safeCss +
-      "</style>";
+      "</style>" +
+      reveal;
     if (/<head[^>]*>/i.test(safeHtml)) {
       return safeHtml.replace(/<head[^>]*>/i, function (match) {
         return match + injected;

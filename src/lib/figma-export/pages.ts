@@ -83,8 +83,8 @@ function pageLabel(value: string): string {
   return humanize(cleaned).slice(0, 80);
 }
 
-function matchingSectionEnd(html: string, start: number): number {
-  const tagRe = /<\/?section\b[^>]*>/gi;
+function matchingTagEnd(html: string, start: number, tagName: string): number {
+  const tagRe = new RegExp(`</?${tagName}\\b[^>]*>`, "gi");
   tagRe.lastIndex = start;
   let depth = 0;
   let match: RegExpExecArray | null;
@@ -97,31 +97,104 @@ function matchingSectionEnd(html: string, start: number): number {
 }
 
 function ensureActive(chunk: string): string {
-  return chunk.replace(/class\s*=\s*(["'])([^"']*)\1/i, (_full, quote: string, cls: string) => {
-    const parts = new Set(cls.split(/\s+/).filter(Boolean));
-    parts.add("active");
-    parts.add("is-active");
-    return `class=${quote}${[...parts].join(" ")}${quote}`;
-  });
+  if (/class\s*=\s*(["'])([^"']*)\1/i.test(chunk)) {
+    return chunk.replace(/class\s*=\s*(["'])([^"']*)\1/i, (_full, quote: string, cls: string) => {
+      const parts = new Set(cls.split(/\s+/).filter(Boolean));
+      parts.add("active");
+      parts.add("is-active");
+      return `class=${quote}${[...parts].join(" ")}${quote}`;
+    });
+  }
+  return chunk.replace(/^(<\w+\b)/i, '$1 class="active is-active"');
+}
+
+/**
+ * Figma import strips <script>, so SPA-style .page{display:none} routing leaves
+ * header/footer visible and the body blank. Force the exported page visible.
+ */
+export function revealForFigma(html: string): string {
+  let out = String(html || "");
+  out = out.replace(/<style\b[^>]*\bid=["']aiwp-figma-reveal["'][\s\S]*?<\/style>/gi, "");
+  // Mark home-like wrappers active even when class appears before id.
+  out = out.replace(
+    /<(section|div|main|article)\b([^>]*\bid=["'](?:home|page-home)["'][^>]*)>/gi,
+    (full, tag: string, attrs: string) => {
+      if (/\b(active|is-active)\b/i.test(attrs)) return full;
+      if (/\bclass\s*=/i.test(attrs)) {
+        return `<${tag}${attrs.replace(/class\s*=\s*(["'])([^"']*)\1/i, (_m, q: string, c: string) => {
+          const parts = new Set(c.split(/\s+/).filter(Boolean));
+          parts.add("active");
+          parts.add("is-active");
+          return `class=${q}${[...parts].join(" ")}${q}`;
+        })}>`;
+      }
+      return `<${tag}${attrs} class="active is-active">`;
+    },
+  );
+  // If nothing is marked active (common after script strip), activate the first routable page.
+  if (!/\b(active|is-active)\b/i.test(out)) {
+    const first = findRoutablePages(out)[0];
+    if (first) {
+      const chunk = out.slice(first.start, first.end);
+      out = out.slice(0, first.start) + ensureActive(chunk) + out.slice(first.end);
+    }
+  }
+  // Nuclear override: SPA .page{display:none} must not win in the static Figma capture.
+  // splitDataPages usually leaves one route per export; an unsplit doc may stack pages,
+  // which is still better than a blank body between header and footer.
+  const css =
+    '<style id="aiwp-figma-reveal">' +
+    ".page,[data-page],[data-key],#home,#page-home{display:block!important;visibility:visible!important;opacity:1!important;height:auto!important;max-height:none!important;overflow:visible!important}" +
+    "</style>";
+  if (/<\/head>/i.test(out)) return out.replace(/<\/head>/i, `${css}</head>`);
+  if (/<body\b[^>]*>/i.test(out)) return out.replace(/<body\b[^>]*>/i, (m) => `${m}${css}`);
+  return css + out;
+}
+
+type PageOpen = { name: string; tag: string; start: number; end: number };
+
+function findRoutablePages(html: string): PageOpen[] {
+  const opens: PageOpen[] = [];
+  const re =
+    /<(section|div|main|article)\b([^>]*?)>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) {
+    const tag = match[1].toLowerCase();
+    const attrs = match[2] || "";
+    const dataPage = attrs.match(/\bdata-page\s*=\s*["']([^"']+)["']/i)?.[1];
+    const dataKey = attrs.match(/\bdata-key\s*=\s*["']([^"']+)["']/i)?.[1];
+    const id = attrs.match(/\bid\s*=\s*["']([^"']+)["']/i)?.[1];
+    const hasPageClass = /\bclass\s*=\s*["'][^"']*\bpage\b[^"']*["']/i.test(attrs);
+    if (!dataPage && !dataKey && !hasPageClass) continue;
+    const name = dataPage || dataKey || id || `page-${opens.length + 1}`;
+    const start = match.index ?? 0;
+    opens.push({
+      name,
+      tag,
+      start,
+      end: matchingTagEnd(html, start, tag),
+    });
+  }
+  // Prefer top-level routes: drop opens that start inside a previous open's range.
+  const top: PageOpen[] = [];
+  for (const open of opens) {
+    const inside = top.some((parent) => open.start > parent.start && open.start < parent.end);
+    if (!inside) top.push(open);
+  }
+  return top;
 }
 
 /**
  * AIWP prototypes often keep Home / About / Services in one document and hide
- * every section except the active one. Each data-page becomes its own export.
+ * every section except the active one. Each routable .page / data-page becomes
+ * its own export so Figma is not left with a display:none body.
  */
 function splitDataPages(html: string): Piece[] | null {
-  const opens = [
-    ...html.matchAll(/<section\b[^>]*\bdata-page\s*=\s*["']([^"']+)["'][^>]*>/gi),
-  ];
-  if (opens.length < 2) return null;
+  const slices = findRoutablePages(html);
+  if (slices.length < 2) return null;
   const head = html.match(/<head\b[^>]*>[\s\S]*?<\/head>/i)?.[0] ?? "";
   const bodyOpen = html.match(/<body\b[^>]*>/i);
   const bodyStart = bodyOpen?.index != null ? bodyOpen.index + bodyOpen[0].length : 0;
-  const slices = opens.map((open) => ({
-    name: open[1],
-    start: open.index ?? 0,
-    end: matchingSectionEnd(html, open.index ?? 0),
-  }));
   const prefix = html.slice(bodyStart, slices[0].start);
   const bodyClose = html.search(/<\/body>/i);
   const suffix = html.slice(slices[slices.length - 1].end, bodyClose >= 0 ? bodyClose : html.length);
@@ -319,7 +392,7 @@ export function buildExportPages(input: {
       warnings.push(`${piece.name} was skipped because the HTML is too large.`);
       continue;
     }
-    const html = sanitizeHtml(piece.html);
+    const html = sanitizeHtml(revealForFigma(piece.html));
     const pageCss = sanitizeCss(piece.css);
     pages.push({
       id: slug(piece.name, used),
