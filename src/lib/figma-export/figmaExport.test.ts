@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { AppError } from "@/lib/errors";
 import { isSafeAssetUrl } from "./assetUrl";
-import { createPublicImageFetcher, sniffImageType } from "./images";
+import { attachImageData, createPublicImageFetcher, sniffImageType } from "./images";
 import { resolveImportName } from "./names";
 import { buildExportPages } from "./pages";
 import { sanitizeCss, sanitizeHtml } from "./sanitize";
@@ -307,6 +307,38 @@ describe("figma export tokens and access", () => {
       }),
     ).rejects.toThrow(/expired/i);
     expect(verifyExportToken(token, SECRET, 1_000).conceptId).toBe(CONCEPT_ID);
+  });
+
+  it("loads a shared image once and reuses it on every page", async () => {
+    const warnings: string[] = [];
+    let fetches = 0;
+    const pages = await attachImageData(
+      [
+        {
+          id: "home",
+          name: "Home",
+          html: '<img src="https://cdn.example.com/shared.jpg" />',
+          css: "",
+          assets: [{ url: "https://cdn.example.com/shared.jpg", base64: null, contentType: null }],
+        },
+        {
+          id: "shop",
+          name: "Shop",
+          html: '<img src="https://cdn.example.com/shared.jpg" />',
+          css: "",
+          assets: [{ url: "https://cdn.example.com/shared.jpg", base64: null, contentType: null }],
+        },
+      ],
+      async () => {
+        fetches += 1;
+        return { base64: PNG.toString("base64"), contentType: "image/png" };
+      },
+      warnings,
+    );
+    expect(fetches).toBe(1);
+    expect(pages[0].assets[0].base64).toBe(PNG.toString("base64"));
+    expect(pages[1].assets[0].base64).toBe(PNG.toString("base64"));
+    expect(warnings).toEqual([]);
   });
 
   it("returns sanitized pages for a valid token and reports a missing image", async () => {

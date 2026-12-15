@@ -205,15 +205,24 @@ function collectAssets(html: string, css: string): ExportPage["assets"] {
   const found = new Set<string>();
   const patterns = [
     /(?:src|poster)\s*=\s*["']([^"']+)["']/gi,
+    /srcset\s*=\s*["']([^"']+)["']/gi,
     /url\(\s*["']?([^"')]+)["']?\s*\)/gi,
   ];
   const source = `${html}\n${css}`;
   for (const pattern of patterns) {
     for (const match of source.matchAll(pattern)) {
-      const url = match[1]?.trim();
-      if (!url || !isSafeAssetUrl(url) || !looksLikeImageUrl(url)) continue;
-      found.add(url);
-      if (found.size >= MAX_ASSETS) break;
+      const raw = match[1]?.trim();
+      if (!raw) continue;
+      const candidates = raw.includes(",")
+        ? raw.split(",").map((part) => part.trim().split(/\s+/)[0] || "")
+        : [raw];
+      for (const url of candidates) {
+        if (!url || !isSafeAssetUrl(url) || !looksLikeImageUrl(url)) continue;
+        found.add(url);
+        if (found.size >= MAX_ASSETS) {
+          return [...found].map((value) => ({ url: value, base64: null, contentType: null }));
+        }
+      }
     }
   }
   return [...found].map((url) => ({ url, base64: null, contentType: null }));

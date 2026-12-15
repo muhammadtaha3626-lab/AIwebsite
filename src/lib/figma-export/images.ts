@@ -2,8 +2,8 @@ import { isSafeAssetUrl } from "./assetUrl";
 import type { ExportPage } from "./types";
 
 const MAX_BYTES = 2_500_000;
-const MAX_IMAGES = 20;
-const MAX_TOTAL_BYTES = 8_000_000;
+const MAX_IMAGES = 80;
+const MAX_TOTAL_BYTES = 25_000_000;
 
 export type FetchedImage = { base64: string; contentType: string };
 
@@ -45,8 +45,12 @@ export function createPublicImageFetcher(fetchImpl: FetchLike = fetch): (url: st
       if (!isSafeAssetUrl(current) || current.startsWith("data:")) return null;
       const response = await fetchImpl(current, {
         redirect: "manual",
-        signal: AbortSignal.timeout(8000),
-        headers: { Accept: "image/png,image/jpeg,image/gif,image/webp,image/avif" },
+        signal: AbortSignal.timeout(12000),
+        headers: {
+          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+          "User-Agent":
+            "Mozilla/5.0 (compatible; AIWebsiteFigmaExport/1.0; +https://aiwebsite-jet.vercel.app)",
+        },
       });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
@@ -67,58 +71,66 @@ export function createPublicImageFetcher(fetchImpl: FetchLike = fetch): (url: st
   };
 }
 
+/**
+ * Attach image bytes once per unique URL so shared photos across pages
+ * do not burn the export budget five times.
+ */
 export async function attachImageData(
   pages: ExportPage[],
   fetchImage: (url: string) => Promise<FetchedImage | null>,
   warnings: string[],
 ): Promise<ExportPage[]> {
+  const uniqueUrls: string[] = [];
+  const seen = new Set<string>();
+  for (const page of pages) {
+    for (const asset of page.assets) {
+      if (!asset?.url || seen.has(asset.url)) continue;
+      seen.add(asset.url);
+      uniqueUrls.push(asset.url);
+    }
+  }
+
+  const cache = new Map<string, FetchedImage | null>();
   let count = 0;
   let bytes = 0;
   let truncated = false;
-  const cache = new Map<string, FetchedImage | null>();
 
-  const next: ExportPage[] = [];
-  for (const page of pages) {
-    const assets = [];
-    for (const asset of page.assets) {
-      if (count >= MAX_IMAGES || bytes >= MAX_TOTAL_BYTES) {
-        if (!truncated) {
-          warnings.push("Some images were skipped because the export is large.");
-          truncated = true;
-        }
-        assets.push({ url: asset.url, base64: null, contentType: null });
-        continue;
+  for (const url of uniqueUrls) {
+    if (count >= MAX_IMAGES || bytes >= MAX_TOTAL_BYTES) {
+      if (!truncated) {
+        warnings.push("Some images were skipped because the export is large.");
+        truncated = true;
       }
-      if (asset.url.startsWith("data:image/")) {
-        const parsed = dataImage(asset.url);
-        if (!parsed) {
-          warnings.push(`Image could not be loaded: ${asset.url.slice(0, 80)}`);
-          assets.push({ url: asset.url, base64: null, contentType: null });
-          continue;
-        }
-        count += 1;
-        bytes += parsed.base64.length;
-        assets.push({ url: asset.url, base64: parsed.base64, contentType: parsed.contentType });
-        continue;
+      cache.set(url, null);
+      continue;
+    }
+
+    let got: FetchedImage | null = null;
+    if (url.startsWith("data:image/")) {
+      got = dataImage(url);
+      if (!got) warnings.push(`Image could not be loaded: ${url.slice(0, 80)}`);
+    } else {
+      try {
+        got = await fetchImage(url);
+      } catch {
+        got = null;
       }
-      if (!cache.has(asset.url)) {
-        try {
-          cache.set(asset.url, await fetchImage(asset.url));
-        } catch {
-          cache.set(asset.url, null);
-        }
-      }
-      const got = cache.get(asset.url) ?? null;
-      if (!got) {
-        warnings.push(`Image could not be loaded: ${asset.url}`);
-        assets.push({ url: asset.url, base64: null, contentType: null });
-        continue;
-      }
+      if (!got) warnings.push(`Image could not be loaded: ${url}`);
+    }
+
+    cache.set(url, got);
+    if (got) {
       count += 1;
       bytes += got.base64.length;
-      assets.push({ url: asset.url, base64: got.base64, contentType: got.contentType });
     }
-    next.push({ ...page, assets });
   }
-  return next;
+
+  return pages.map((page) => ({
+    ...page,
+    assets: page.assets.map((asset) => {
+      const got = cache.get(asset.url) ?? null;
+      if (!got) return { url: asset.url, base64: null, contentType: null };
+      return { url: asset.url, base64: got.base64, contentType: got.contentType };
+    }),
+  }));
 }
