@@ -182,35 +182,64 @@ export async function enqueueDesignConceptFromMeetNotes(input: {
   return { conceptId: concept.id, triggered, accepted: true, reason };
 }
 
-/** Columns for Design Review list — omits multi-MB HTML / preview / design_spec. */
-const DESIGN_CONCEPT_LIST_COLUMNS = [
-  "id",
-  "client_id",
-  "project_id",
-  "meeting_id",
-  "transcript_id",
-  "version_number",
-  "parent_concept_id",
-  "source",
-  "status",
-  "title",
-  "summary",
-  "render_mode",
-  "content_hash",
-  "provider",
-  "model",
-  "prompt_version",
-  "live_ai",
-  "error_message",
-  "decision_feedback",
-  "client_email",
-  "drive_transcript_file_id",
-  "drive_transcript_file_name",
-  "design_version_label",
-  "approval_status",
-  "created_at",
-  "updated_at",
-].join(",");
+/**
+ * Columns for Design Review list — omits multi-MB HTML / preview / design_spec.
+ * Prefer the fuller set; fall back when a live DB has not applied later migrations.
+ */
+const DESIGN_CONCEPT_LIST_SELECTS = [
+  [
+    "id",
+    "client_id",
+    "project_id",
+    "meeting_id",
+    "transcript_id",
+    "version_number",
+    "parent_concept_id",
+    "source",
+    "status",
+    "title",
+    "summary",
+    "render_mode",
+    "content_hash",
+    "provider",
+    "model",
+    "prompt_version",
+    "live_ai",
+    "error_message",
+    "decision_feedback",
+    "client_email",
+    "drive_transcript_file_id",
+    "drive_transcript_file_name",
+    "design_version_label",
+    "approval_status",
+    "created_at",
+    "updated_at",
+  ].join(","),
+  // Base table only (20261201010000) — always safe if design_concepts exists.
+  [
+    "id",
+    "client_id",
+    "project_id",
+    "meeting_id",
+    "transcript_id",
+    "version_number",
+    "parent_concept_id",
+    "source",
+    "status",
+    "title",
+    "summary",
+    "render_mode",
+    "content_hash",
+    "provider",
+    "model",
+    "prompt_version",
+    "live_ai",
+    "error_message",
+    "decision_feedback",
+    "created_at",
+    "updated_at",
+  ].join(","),
+] as const;
 
 const DESIGN_CONCEPT_DETAIL_MAX_IDS = 12;
 
@@ -475,22 +504,58 @@ export async function listDesignConcepts(input: {
   limit?: number;
 }): Promise<DesignConceptRow[]> {
   const supabase = getSupabaseServiceClient();
-  let query = supabase
-    .from("design_concepts")
-    .select(DESIGN_CONCEPT_LIST_COLUMNS)
-    .order("created_at", { ascending: false })
-    .limit(input.limit ?? 50);
+  const limit = input.limit ?? 50;
+  let data: unknown = null;
+  let lastError: unknown = null;
 
-  if (input.clientId) {
-    query = query.eq("client_id", input.clientId);
+  for (const columns of DESIGN_CONCEPT_LIST_SELECTS) {
+    let query = supabase
+      .from("design_concepts")
+      .select(columns)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (input.clientId) {
+      query = query.eq("client_id", input.clientId);
+    }
+
+    const result = await query;
+    if (!result.error) {
+      data = result.data;
+      lastError = null;
+      break;
+    }
+    lastError = result.error;
   }
 
-  const { data, error } = await query;
-  if (error) {
-    throw new AppError("INTERNAL", "Failed to list design concepts.", {
-      cause: error,
-    });
+  // Last resort: pull * then strip heavy fields in-process (slower, but restores UI).
+  if (lastError) {
+    let query = supabase
+      .from("design_concepts")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (input.clientId) {
+      query = query.eq("client_id", input.clientId);
+    }
+    const result = await query;
+    if (result.error) {
+      const detail =
+        typeof lastError === "object" &&
+        lastError &&
+        "message" in lastError &&
+        typeof (lastError as { message?: unknown }).message === "string"
+          ? (lastError as { message: string }).message
+          : "unknown database error";
+      throw new AppError(
+        "INTERNAL",
+        `Failed to list design concepts. (${detail})`,
+        { cause: result.error },
+      );
+    }
+    data = result.data;
   }
+
   const rows = ((data ?? []) as unknown as DesignConceptRow[]).map((row) =>
     hydrateDesignConceptRow(row, { includeHeavy: false }),
   ) as DesignConceptRow[];

@@ -10,22 +10,27 @@ import {
 } from "@/services/design/designConceptService";
 import { AppError } from "@/lib/errors";
 
-const uuidList = z
-  .string()
-  .optional()
-  .transform((value) =>
-    (value ?? "")
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean),
-  )
-  .pipe(z.array(z.string().uuid()).max(12));
-
 const querySchema = z.object({
   clientId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
-  ids: uuidList,
 });
+
+function parseDetailIds(raw: string | null): string[] {
+  if (!raw?.trim()) return [];
+  const ids = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (ids.length > 12) {
+    throw new AppError("BAD_REQUEST", "At most 12 design concept ids allowed.");
+  }
+  for (const id of ids) {
+    if (!z.string().uuid().safeParse(id).success) {
+      throw new AppError("BAD_REQUEST", "Invalid design concept id.");
+    }
+  }
+  return ids;
+}
 
 export async function GET(request: Request) {
   try {
@@ -38,10 +43,8 @@ export async function GET(request: Request) {
     const query = querySchema.parse({
       clientId: url.searchParams.get("clientId") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
-      ids: url.searchParams.get("ids") ?? undefined,
     });
-
-    const detailIds = query.ids;
+    const detailIds = parseDetailIds(url.searchParams.get("ids"));
 
     if (isAgencyRole(session.role)) {
       await requireAgencySession();

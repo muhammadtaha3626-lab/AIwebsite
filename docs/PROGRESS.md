@@ -7,7 +7,7 @@
 
 ## Current phase
 
-**ADR-046 — Dashboard load performance** — slim Design Review list payloads, deferred preview hydrate, non-blocking recovery, request-scoped session cache, MUI/Data Grid code-splitting. Prior: ADR-045 Parallel Design Review.
+**ADR-046 — Dashboard load performance** — slim Design Review list payloads (with schema fallbacks after live “Failed to list” regression), deferred preview hydrate, non-blocking recovery, request-scoped session cache, MUI/Data Grid code-splitting. Prior: ADR-045 Parallel Design Review.
 
 ---
 
